@@ -1,0 +1,35 @@
+# Python environment and caches
+.venv/
+venv/
+.cache/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Local environment variables (keep the example template)
+.env
+.env.*
+!.env.example
+
+# Model weights and training outputs
+outputs/
+checkpoints/
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.gguf
+pytorch_model*.bin
+wandb/
+runs/
+
+# Downloaded and generated datasets; keep split manifests elsewhere in data/
+data/raw/
+data/processed/
+
+# macOS
+.DS_Store
+
+/tests/
