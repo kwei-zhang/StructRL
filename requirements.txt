@@ -1,6 +1,8 @@
-# Dependencies for the baseline notebooks and their Python kernel.
+# Dependencies for the baseline and LoRA SFT notebooks/scripts.
 # Gemma inference uses LM Studio's local API through the Python standard library.
-# Pin tested versions after the first successful run; training dependencies come later.
 torch>=2.6
 transformers>=4.51,<6
+peft>=0.14
+accelerate>=0.21
 ipykernel>=6
+

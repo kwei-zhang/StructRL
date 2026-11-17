@@ -1,11 +1,15 @@
-# Python environment and caches
+# Python environment, build artifacts, and caches
 .venv/
 venv/
 .cache/
 __pycache__/
 *.py[cod]
+*$py.class
+*.egg-info/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.coverage
 .ipynb_checkpoints/
 
 # Local environment variables (keep the example template)
@@ -13,23 +17,42 @@ __pycache__/
 .env.*
 !.env.example
 
-# Model weights and training outputs
+# Model weights, LoRA adapters, checkpoints, and training outputs
+# Note: unanchored `outputs/` matches top-level, baseline/**/outputs/, sft/**/outputs/, etc.
 outputs/
 checkpoints/
+best_adapter/
+adapter_model.*
 *.safetensors
 *.pt
 *.pth
 *.ckpt
 *.gguf
-pytorch_model*.bin
+*.bin
 wandb/
 runs/
+logs/
+tb_logs/
+tensorboard/
+mlruns/
 
-# Downloaded and generated datasets; keep split manifests elsewhere in data/
+# Runtime locks, pause markers, logs, and atomic-write temporaries
+*.log
+nohup.out
+*.tmp
+.run.lock
+PAUSE
+
+# Downloaded and generated datasets; keep lightweight split manifests in data/splits/
 data/raw/
 data/processed/
+data/preferences/
+data/rollouts/
 
 # macOS
 .DS_Store
+._*
 
+# Local test suite
 /tests/
+
