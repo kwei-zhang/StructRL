@@ -8,9 +8,10 @@ Evaluating structured instruction following in language models by comparing LoRA
 | GPT-2 (124M) — Original Baseline | [GPT-2 baseline notebook](baseline/GPT2/run_baseline.ipynb) | [GPT-2 baseline CSV](baseline/GPT2/outputs/gpt2_bitext_10pct/baseline.csv) |
 | GPT-2 (124M) — LoRA SFT Pilot | [GPT-2 SFT notebook](train/sft/GPT2/run_sft.ipynb) | [GPT-2 SFT CSV](train/sft/GPT2/outputs/gpt2_sft_medium_pilot/baseline.csv) |
 | GPT-2 (124M) — DPO Pilot | [GPT-2 DPO notebook](train/dpo/GPT2/run_dpo.ipynb) | Paired SFT and DPO validation metrics in the final cell |
+| GPT-2 (124M) — GRPO Pilot | [GPT-2 GRPO notebook](train/grpo/GPT2/run_grpo.ipynb) | Paired SFT and GRPO validation metrics in the final cell |
 | Gemma 4 12B (MLX 4-bit, LM Studio) | [Gemma notebook](baseline/Gemma4_12B/LM_Studio_Gemma_12B.ipynb) | [Gemma CSV](baseline/Gemma4_12B/outputs/gemma4_12b_bitext_10pct/baseline.csv) |
 
-Existing GPT-2 baseline code and results are grouped under `baseline/GPT2/`, GPT-2 LoRA SFT code and checkpoints under `train/sft/GPT2/`, and Gemma files under `baseline/Gemma4_12B/`.
+Existing GPT-2 baseline code and results are grouped under `baseline/GPT2/`, GPT-2 LoRA SFT, DPO, and GRPO code and checkpoints under `train/sft/GPT2/`, `train/dpo/GPT2/`, and `train/grpo/GPT2/`, and Gemma files under `baseline/Gemma4_12B/`.
 
 ## Run the GPT-2 baseline notebook
 
