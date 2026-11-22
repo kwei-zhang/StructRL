@@ -9,3 +9,120 @@ Evaluating structured instruction following in language models by comparing LoRA
 | GPT-2 (124M) — LoRA SFT Pilot | [GPT-2 SFT notebook](sft/GPT2/run_sft.ipynb) | [GPT-2 SFT CSV](sft/GPT2/outputs/gpt2_sft_medium_pilot/baseline.csv) |
 | GPT-2 (124M) — DPO Pilot | [GPT-2 DPO notebook](dpo/GPT2/run_dpo.ipynb) | Paired SFT and DPO validation metrics in the final cell |
 | Gemma 4 12B (MLX 4-bit, LM Studio) | [Gemma notebook](baseline/Gemma4_12B/LM_Studio_Gemma_12B.ipynb) | [Gemma CSV](baseline/Gemma4_12B/outputs/gemma4_12b_bitext_10pct/baseline.csv) |
+
+Existing GPT-2 baseline code and results are grouped under `baseline/GPT2/`, GPT-2 LoRA SFT code and checkpoints under `sft/GPT2/`, and Gemma files under `baseline/Gemma4_12B/`.
+
+## Run the GPT-2 baseline notebook
+
+Open [baseline/GPT2/run_baseline.ipynb](baseline/GPT2/run_baseline.ipynb) to configure the experiment, prepare data, load GPT-2, generate predictions, and export a CSV in one notebook.
+
+Prepare the environment from the project root (skip creation if `.venv` already exists):
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+Open the notebook in VS Code, select the project's `.venv/bin/python` as the kernel, and run the cells in order or click **Run All**. The dependencies include `ipykernel`. You can also use an existing Jupyter environment with a Python kernel that has these dependencies installed.
+
+The notebook has five steps: **Configuration → Prepare the 10% sample → Load GPT-2 → Generate and save the CSV → Inspect metrics and examples**. Data processing, scoring, and export helpers live in `utils/baseline_utils.py` for reuse and testing.
+
+GPT-2 weights are loaded through Hugging Face; no OpenAI API key is required. The defaults use the existing model cache, CPU, batch size 16, and a 64-token generation limit, matching the first baseline run. The default model cache is `.cache/huggingface/`; an existing `HF_HOME` setting takes precedence.
+
+Dependency versions are not yet fully pinned. Actual versions are recorded in `run_config.json`. See [PLAN.md](PLAN.md) for the full experiment plan.
+
+## GPT-2 baseline on 10% of Bitext
+
+Evaluate the unmodified `openai-community/gpt2` model on **2,687 / 26,872** examples (10%, rounded), randomly sampled by intent with `seed=42`, covering all 27 intents. The task is to output a JSON object with `category` and `intent`. Every prompt includes the full label mapping without revealing the answer to the current example.
+
+Edit the configuration cell in the notebook to change settings. Set `LOCAL_FILES_ONLY = False` when downloading the model for the first time in a new environment. Place the original CSV at `data/raw/Bitext_Sample_Customer_Support_Training_Dataset_27K_responses-v11.csv`, or set `CSV_PATH` to another location. [Download the pinned dataset revision](https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset/resolve/430d1a89bd93bd1fa23c16f29dd53e73f0087443/Bitext_Sample_Customer_Support_Training_Dataset_27K_responses-v11.csv?download=true). This stage reads CSV directly and does not require `datasets`.
+
+The main output is **`baseline/GPT2/outputs/gpt2_bitext_10pct/baseline.csv`**, encoded as UTF-8 with a BOM for use with Excel or pandas:
+
+| Column | Contents |
+| --- | --- |
+| `source_id` | Zero-based data row index in the original CSV |
+| `instruction`, `prompt` | Original customer message and complete model input |
+| `expected_category`, `expected_intent`, `target_json` | Reference labels and JSON answer |
+| `model_output` | Raw GPT-2 output, preserving line breaks without format repair |
+| `json_valid`, `schema_compliant` | Whether the entire output is valid JSON and satisfies the required keys, types, and allowed values |
+| `category_correct`, `intent_correct`, `all_correct` | Whether the labels and all constraints are correct |
+| `reward`, `failure_reason` | Rule-based score and reason for failure |
+| `generated_tokens`, `hit_length_limit` | Output length and whether generation reached the token limit |
+
+Generation uses greedy decoding (`do_sample=False`) with at most 64 new tokens and no JSON-constrained decoding. A CSV record may span several physical lines; use a CSV parser to read it. Results are saved after each batch. Rerunning the generation cell resumes from `predictions.jsonl` and rebuilds the CSV; completed results are read without repeating inference. A full run is complete only when `metrics.json` has `status=complete` and `evaluated=2687`.
+
+The same directory contains `samples.jsonl`, `split.json`, `run_config.json`, `token_lengths.json`, and `metrics.json`, recording samples, data checksums, model revision, package versions, and metrics. Choose a new `OUTPUT_DIR` when changing the seed, device, batch size, generation settings, or model to avoid mixing experiments. To prepare data only, stop after step 2; this does not load the model or generate predictions.
+
+This fixed 10% is the **validation** set for comparing the baseline with later SFT, DPO, and GRPO runs on the same examples. The `train_excluded_source_ids` field in `split.json` also includes 953 unselected rows whose normalized messages match validation examples; exclude these from future training splits as well. Duplicate detection currently covers Unicode, case, and whitespace normalization, but not semantic near-duplicates. A final test split still needs to be created separately.
+
+The first full run completed on 2026-11-16 using CPU, float32, and batch size 16, with approximately 601 seconds of generation time. All 2,687 outputs failed strict JSON parsing, so JSON validity, schema compliance, classification accuracy, and all-constraints success were **0%**, with mean reward 0. All outputs reached the 64-token limit. These results describe the original GPT-2 model under the current Medium prompt and generation budget; they do not establish its capabilities after fine-tuning. Every CSV record was checked against the raw predictions, reference answers, and recomputed scores, and all 7 existing tests passed.
+
+## Gemma 4 12B baseline with LM Studio
+
+Open [baseline/Gemma4_12B/LM_Studio_Gemma_12B.ipynb](baseline/Gemma4_12B/LM_Studio_Gemma_12B.ipynb) and run the cells in order. Start the LM Studio server at `http://127.0.0.1:1234` with the downloaded `google/gemma-4-12b` model available. This baseline uses its **MLX 4-bit** variant, with reasoning explicitly disabled, temperature 0, top-k 1, four concurrent requests, a 2,048-token context, and at most 64 output tokens. It uses the local API and requires no API key.
+
+The same runner can also be started or resumed from the project root:
+
+```bash
+.venv/bin/python -m baseline.Gemma4_12B.lmstudio_baseline
+```
+
+The current run is **paused at the user's request**, with **1,176 / 2,687** predictions saved and **1,511** remaining. These partial results have 100% JSON validity and schema compliance, 96.17% category accuracy, and 88.44% intent/all-constraints accuracy. They are not final full-sample metrics. Rerun the notebook or command above to continue from the checkpoint.
+
+To pause a future active run after its current batch without stopping LM Studio, create a pause marker from the project root:
+
+```bash
+touch baseline/Gemma4_12B/outputs/gemma4_12b_bitext_10pct/PAUSE
+```
+
+The runner saves the current batch, consumes the marker, and exits. Starting it again resumes normally. Check `metrics.json` for live status; the checkpoint takes precedence over this static snapshot.
+
+Gemma reuses GPT-2's saved validation sample, source-row order, prompts, targets, and scoring helper. The complete assistant message is scored without JSON repair or constrained decoding. Each request has no conversation history or external tools. LM Studio applies Gemma's chat template, which differs from GPT-2's raw prompt input.
+
+The output directory contains `baseline.csv`, `predictions.jsonl` (including full API responses), `metrics.json`, `model_metadata.json`, `run_config.json`, and copies of the original `samples.jsonl` and `split.json`. The recorded run also includes `environment.json` and `runtime_events.json` for runtime versions and a model-reload interruption. Check `metrics.json`: only `status=complete` and `evaluated=2687` indicate a completed run. Partial results are checkpointed after every batch; rerunning resumes safely and rebuilds the CSV. A process lock prevents simultaneous notebook and CLI runs from writing the same output. Completed results load without contacting the server. API failures are retried and then stop the run rather than becoming incorrect classifications.
+
+`generated_tokens` comes from LM Studio's reported output-token count. The native API does not expose an explicit stop reason, so `hit_length_limit` means the reported count reached the 64-token budget. The exact weight revision is unavailable through this API; the local model identity, size, architecture, format, and quantization are recorded instead. This local 12B baseline is additional to the smaller Gemma model proposed for future training. Differences from GPT-2 also include prior training, tokenizer, quantization, chat template, and inference backend, so this comparison does not isolate parameter count or the effect of RL.
+
+## GPT-2 LoRA SFT on Bitext (Medium protocol)
+
+Open [sft/GPT2/run_sft.ipynb](sft/GPT2/run_sft.ipynb) or run the CLI entry point from the project root:
+
+```bash
+# 32-example sanity check (verifies completion-only loss & EOS stopping)
+.venv/bin/python -m sft.GPT2.train_sft --mode sanity
+
+# 1,080-example stratified SFT pilot + full 2,687 validation evaluation
+.venv/bin/python -m sft.GPT2.train_sft --mode pilot
+
+# Full SFT split (~12,869 examples)
+.venv/bin/python -m sft.GPT2.train_sft --mode full
+```
+
+Leak-free group splits are saved in `data/splits/bitext_medium_v1/splits_manifest.json` after excluding all 3,640 validation and normalized-duplicate rows (`sft`: 12,869 rows / 12,017 groups; `preference`: 3,912 rows; `rl`: 3,871 rows; `test`: 2,580 rows). Prompt tokens and right-padding tokens are masked with `-100`, while target JSON tokens and the single terminal `<|endoftext|>` token remain supervised. LoRA (`r=8, alpha=16, dropout=0.05, fan_in_fan_out=True`) is applied to `c_attn`, `c_proj`, and `c_fc` (1,179,648 / 125,619,456 trainable parameters, 0.94%).
+
+Comparison on the fixed **2,687-example validation set** (greedy decoding, `max_new_tokens=64`, strict scorer without JSON repair):
+
+| Metric | Original GPT-2 | GPT-2 LoRA SFT Pilot (1,080 train, 3 epochs) | Delta |
+| --- | --- | --- | --- |
+| `json_valid` | 0.00% | **100.00%** | +100.00 pp |
+| `schema_compliant` | 0.00% | **95.01%** | +95.01 pp |
+| `category_correct` | 0.00% | **83.77%** | +83.77 pp |
+| `intent_correct` | 0.00% | **54.30%** | +54.30 pp |
+| `all_correct` | 0.00% | **53.41%** | +53.41 pp |
+| `mean_reward` | 0.0000 | **0.7597** | +0.7597 |
+| `length_limit_count` | 2,687 | **0** | -2,687 |
+
+## Dataset selection
+
+Decision (2026-11-16): start with **Bitext Customer Support** for the pilot and initial experiments. Keep **Salesforce xLAM Function Calling 60k** as an optional extension for more complex structured outputs.
+
+| Dataset | Size | Project use | Status |
+| --- | --- | --- | --- |
+| [Bitext Customer Support](https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset) | 26,872 examples; 27 intents | Classify customer messages and generate JSON containing `category` and `intent` | Selected for initial experiments |
+| [Salesforce xLAM Function Calling 60k](https://huggingface.co/datasets/Salesforce/xlam-function-calling-60k) | 60,000 examples | Generate function names and arguments from user requests and tool definitions | Optional later extension |
+
+For Bitext, use `instruction` as the customer message, add explicit output-format instructions, and construct the target JSON from the existing `category` and `intent` labels. The original conversational `response` is not the target for this task.
+
+Planned preparation: check for duplicate and near-duplicate messages, split the source examples before creating instruction variants, and prepare separate SFT, RL-prompt, preference, validation, and test datasets. Preference pairs must be constructed; neither dataset directly provides the chosen/rejected pairs needed for DPO.
