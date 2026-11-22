@@ -10,7 +10,7 @@ from pathlib import Path
 import random
 import time
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 os.environ.setdefault("HF_HOME", str(ROOT / ".cache" / "huggingface"))
 
 from peft import LoraConfig, PeftModel, TaskType, get_peft_model
@@ -19,7 +19,7 @@ from torch.optim import AdamW
 from torch.utils.data import DataLoader
 from transformers import AutoModelForCausalLM, AutoTokenizer, get_cosine_schedule_with_warmup
 
-from baseline.GPT2.baseline_utils import (
+from utils.baseline_utils import (
     CSV_FIELDS,
     MODEL_ID,
     MODEL_REVISION,
@@ -30,7 +30,7 @@ from baseline.GPT2.baseline_utils import (
     summarize,
     write_json,
 )
-from sft.GPT2.data_utils import (
+from utils.data_utils import (
     DEFAULT_CSV_PATH,
     DEFAULT_SPLITS_DIR,
     DEFAULT_VAL_SAMPLE_DIR,
@@ -149,6 +149,7 @@ def load_saved_lora_model(
     revision=MODEL_REVISION,
     local_files_only=True,
     device="cpu",
+    is_trainable=False,
 ):
     base_model = AutoModelForCausalLM.from_pretrained(
         model_id,
@@ -158,7 +159,7 @@ def load_saved_lora_model(
         cache_dir=_hf_cache_dir(),
     ).float()
     base_model.config.pad_token_id = base_model.config.eos_token_id
-    model = PeftModel.from_pretrained(base_model, str(adapter_dir), is_trainable=False)
+    model = PeftModel.from_pretrained(base_model, str(adapter_dir), is_trainable=is_trainable)
     model.to(device)
     model.eval()
     return model

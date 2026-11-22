@@ -13,7 +13,7 @@ import time
 import urllib.error
 import urllib.request
 
-from baseline.GPT2.baseline_utils import (
+from utils.baseline_utils import (
     CSV_FIELDS, PROTOCOL_VERSION, csv_record, export_csv, score_output,
     summarize, write_json,
 )

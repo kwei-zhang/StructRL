@@ -10,7 +10,7 @@ import random
 import torch
 from torch.utils.data import Dataset
 
-from baseline.GPT2.baseline_utils import (
+from utils.baseline_utils import (
     CSV_NAME,
     DATASET_ID,
     DATASET_REVISION,
@@ -21,7 +21,7 @@ from baseline.GPT2.baseline_utils import (
     write_json,
 )
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CSV_PATH = ROOT / "data" / "raw" / CSV_NAME
 DEFAULT_VAL_SAMPLE_DIR = ROOT / "baseline" / "GPT2" / "outputs" / "gpt2_bitext_10pct"
 DEFAULT_SPLITS_DIR = ROOT / "data" / "splits" / "bitext_medium_v1"
