@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from sft.GPT2.sft_utils import (
+from utils.sft_utils import (
     DEFAULT_CSV_PATH,
     DEFAULT_SPLITS_DIR,
     DEFAULT_VAL_SAMPLE_DIR,
