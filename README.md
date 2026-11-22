@@ -6,11 +6,11 @@ Evaluating structured instruction following in language models by comparing LoRA
 | Model / Stage | Notebook | Results |
 | --- | --- | --- |
 | GPT-2 (124M) — Original Baseline | [GPT-2 baseline notebook](baseline/GPT2/run_baseline.ipynb) | [GPT-2 baseline CSV](baseline/GPT2/outputs/gpt2_bitext_10pct/baseline.csv) |
-| GPT-2 (124M) — LoRA SFT Pilot | [GPT-2 SFT notebook](sft/GPT2/run_sft.ipynb) | [GPT-2 SFT CSV](sft/GPT2/outputs/gpt2_sft_medium_pilot/baseline.csv) |
-| GPT-2 (124M) — DPO Pilot | [GPT-2 DPO notebook](dpo/GPT2/run_dpo.ipynb) | Paired SFT and DPO validation metrics in the final cell |
+| GPT-2 (124M) — LoRA SFT Pilot | [GPT-2 SFT notebook](train/sft/GPT2/run_sft.ipynb) | [GPT-2 SFT CSV](train/sft/GPT2/outputs/gpt2_sft_medium_pilot/baseline.csv) |
+| GPT-2 (124M) — DPO Pilot | [GPT-2 DPO notebook](train/dpo/GPT2/run_dpo.ipynb) | Paired SFT and DPO validation metrics in the final cell |
 | Gemma 4 12B (MLX 4-bit, LM Studio) | [Gemma notebook](baseline/Gemma4_12B/LM_Studio_Gemma_12B.ipynb) | [Gemma CSV](baseline/Gemma4_12B/outputs/gemma4_12b_bitext_10pct/baseline.csv) |
 
-Existing GPT-2 baseline code and results are grouped under `baseline/GPT2/`, GPT-2 LoRA SFT code and checkpoints under `sft/GPT2/`, and Gemma files under `baseline/Gemma4_12B/`.
+Existing GPT-2 baseline code and results are grouped under `baseline/GPT2/`, GPT-2 LoRA SFT code and checkpoints under `train/sft/GPT2/`, and Gemma files under `baseline/Gemma4_12B/`.
 
 ## Run the GPT-2 baseline notebook
 
@@ -87,17 +87,17 @@ The output directory contains `baseline.csv`, `predictions.jsonl` (including ful
 
 ## GPT-2 LoRA SFT on Bitext (Medium protocol)
 
-Open [sft/GPT2/run_sft.ipynb](sft/GPT2/run_sft.ipynb) or run the CLI entry point from the project root:
+Open [train/sft/GPT2/run_sft.ipynb](train/sft/GPT2/run_sft.ipynb) or run the CLI entry point from the project root:
 
 ```bash
 # 32-example sanity check (verifies completion-only loss & EOS stopping)
-.venv/bin/python -m sft.GPT2.train_sft --mode sanity
+.venv/bin/python -m train.sft.GPT2.train_sft --mode sanity
 
 # 1,080-example stratified SFT pilot + full 2,687 validation evaluation
-.venv/bin/python -m sft.GPT2.train_sft --mode pilot
+.venv/bin/python -m train.sft.GPT2.train_sft --mode pilot
 
 # Full SFT split (~12,869 examples)
-.venv/bin/python -m sft.GPT2.train_sft --mode full
+.venv/bin/python -m train.sft.GPT2.train_sft --mode full
 ```
 
 Leak-free group splits are saved in `data/splits/bitext_medium_v1/splits_manifest.json` after excluding all 3,640 validation and normalized-duplicate rows (`sft`: 12,869 rows / 12,017 groups; `preference`: 3,912 rows; `rl`: 3,871 rows; `test`: 2,580 rows). Prompt tokens and right-padding tokens are masked with `-100`, while target JSON tokens and the single terminal `<|endoftext|>` token remain supervised. LoRA (`r=8, alpha=16, dropout=0.05, fan_in_fan_out=True`) is applied to `c_attn`, `c_proj`, and `c_fc` (1,179,648 / 125,619,456 trainable parameters, 0.94%).

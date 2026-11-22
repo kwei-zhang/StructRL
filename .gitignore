@@ -18,7 +18,7 @@ __pycache__/
 !.env.example
 
 # Model weights, LoRA adapters, checkpoints, and training outputs
-# Note: unanchored `outputs/` matches top-level, baseline/**/outputs/, sft/**/outputs/, etc.
+# Note: unanchored `outputs/` matches top-level, baseline/**/outputs/, train/**/outputs/, etc.
 outputs/
 checkpoints/
 best_adapter/

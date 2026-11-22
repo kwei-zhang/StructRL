@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -49,7 +49,7 @@ def main():
     args = parse_args()
     os.environ.setdefault("HF_HOME", str(ROOT / ".cache" / "huggingface"))
     default_name = f"gpt2_sft_medium_{args.mode}"
-    output_dir = args.output_dir or (ROOT / "sft" / "GPT2" / "outputs" / default_name)
+    output_dir = args.output_dir or (ROOT / "train" / "sft" / "GPT2" / "outputs" / default_name)
 
     config = SFTConfig(
         seed=args.seed,
