@@ -20,7 +20,7 @@ import torch
 
 import utils.sft_utils as sft
 from yuehengshi.grpo_utils import group_advantages, grpo_step, rollout
-from yuehengshi.hard_task import HARD_PROTOCOL_VERSION, hard_examples_from_rows, hard_examples_from_val, score_hard_output
+from yuehengshi.hard_task import eval_sets, hard_examples_from_rows, protocol_version, score_hard_output
 from utils.sft_utils import (
     generate_and_score, load_saved_lora_model, load_tokenizer, prepare_or_load_splits,
     resolve_device, select_stratified_subset, set_seed, write_json,
@@ -33,6 +33,10 @@ DEFAULT_SFT = ROOT / "yuehengshi" / "outputs" / "gpt2_sft_hard_pilot" / "best_ad
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--version", choices=("v1", "v2"), default="v1")
+    p.add_argument("--rl-keys", choices=("seen", "random"), default="seen",
+                   help="v2 only: key names used in RL prompts (random = fresh names from RANDOM_KEY_POOL)")
+    p.add_argument("--run-name", default=None, help="output folder name under yuehengshi/outputs")
     p.add_argument("--sft-adapter", type=Path, default=DEFAULT_SFT)
     p.add_argument("--num-prompts", type=int, default=512)
     p.add_argument("--prompts-per-step", type=int, default=8)
@@ -46,7 +50,8 @@ def parse_args():
     p.add_argument("--val-subset-size", type=int, default=256)
     p.add_argument("--max-steps", type=int, default=None)
     p.add_argument("--skip-full-eval", action="store_true")
-    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--seed", type=int, default=42, help="data seed: RL prompts, structure specs, eval sets")
+    p.add_argument("--train-seed", type=int, default=None, help="sampling/optimizer seed (default: --seed)")
     p.add_argument("--output-dir", type=Path, default=None)
     return p.parse_args()
 
@@ -61,18 +66,18 @@ def subset_eval(model, tokenizer, samples, taxonomy, device):
 
 def main():
     args = parse_args()
-    set_seed(args.seed)
+    set_seed(args.seed if args.train_seed is None else args.train_seed)
     device = resolve_device("auto")
-    out = args.output_dir or ROOT / "yuehengshi" / "outputs" / "gpt2_grpo_hard_pilot"
+    out = args.output_dir or ROOT / "yuehengshi" / "outputs" / (args.run_name or "gpt2_grpo_hard_pilot")
     out.mkdir(parents=True, exist_ok=True)
 
     bundle = prepare_or_load_splits(seed=args.seed)
     taxonomy = bundle["taxonomy"]
     rl_rows = select_stratified_subset(bundle["partitions"]["rl"], args.num_prompts, seed=args.seed)
-    rl_examples = hard_examples_from_rows(rl_rows, taxonomy, seed=args.seed)
-    val_seen = hard_examples_from_val(bundle["val_samples"], taxonomy, seed=args.seed)
-    val_unseen = hard_examples_from_val(bundle["val_samples"], taxonomy, seed=args.seed, unseen=True)
-    val_subset = val_seen[: args.val_subset_size]
+    rl_examples = hard_examples_from_rows(rl_rows, taxonomy, seed=args.seed, version=args.version,
+                                          keys=args.rl_keys)
+    sets = eval_sets(bundle["val_samples"], taxonomy, seed=args.seed, version=args.version)
+    val_subset = next(iter(sets.values()))[: args.val_subset_size]
 
     tokenizer = load_tokenizer()
     policy = load_saved_lora_model(args.sft_adapter, device=device, is_trainable=True)
@@ -133,7 +138,7 @@ def main():
     if not args.skip_full_eval:
         del reference
         final = load_saved_lora_model(adapter_dir, device=device)
-        for name, samples in (("val_seen", val_seen), ("val_unseen", val_unseen)):
+        for name, samples in sets.items():
             print(f"\nEvaluating GRPO adapter on {name} ({len(samples)})...", flush=True)
             metrics, _ = generate_and_score(final, tokenizer, samples, taxonomy, device, batch_size=32,
                                             output_dir=out / name, csv_filename="predictions.csv")
@@ -141,7 +146,7 @@ def main():
             print(name, json.dumps(metrics["rates"]), "reward", round(metrics["mean_reward"], 4), flush=True)
 
     write_json(out / "summary.json", {
-        "protocol": HARD_PROTOCOL_VERSION, "method": "grpo", "device": str(device),
+        "protocol": protocol_version(args.version), "method": "grpo", "device": str(device),
         "sft_adapter": str(args.sft_adapter), "config": {k: str(v) for k, v in vars(args).items()},
         "rl_source_ids": [ex["source_id"] for ex in rl_examples], "steps": steps,
         "val_subset_history": history, **results,

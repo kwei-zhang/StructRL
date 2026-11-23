@@ -33,23 +33,110 @@ UNSEEN_TEMPLATES = (
 )
 
 
-def assign_spec(source_id, seed=42, unseen=False):
+# --- Hard v2 -------------------------------------------------------------------------------
+# v1 flaw: every seen template names the category field first, so models learn a positional
+# shortcut. v2 trains on both orders and adds held-out key names that never appear in training.
+HARD_V2_PROTOCOL_VERSION = "bitext-hard-zero-shot-v2"
+
+V2_KEYS = {
+    "seen": (OUTER_KEYS, CATEGORY_ALIASES, INTENT_ALIASES),
+    "heldout": (
+        ("record", "output", "response", "entry"),
+        ("bucket", "sector", "domain", "segment"),
+        ("kind", "purpose", "task", "type"),
+    ),
+}
+# Training-only pool for "random" keys: plain English words disjoint from both pools above (and from
+# "category"/"intent"). Each example draws three distinct names, so key names are not memorizable.
+_RANDOM_WORDS = """
+alpha anchor answer apple arrow atlas badge basket beacon bridge brief canvas carbon cargo castle
+channel chapter circle cluster column comet compass corner cosmos crystal current cycle delta detail
+device dial digest draft echo element ember facet factor feature field figure filter flag focus
+folder format frame garden gate glyph grade graph harbor header helix horizon index island item
+journal kernel key layer ledger lens level line link list locus loop marker matrix meadow memo
+metric mirror mode model module motive node note notion object orbit origin packet panel parcel
+path pattern payload phase pivot point portal prism profile quill radius range rank reason region
+report ribbon role root route sample scope score signal slot source spark sphere spot stamp state
+status stem story stream summary symbol tag target theme thread tier title token track
+trait unit value vector verdict view voice wave zone
+""".split()
+RANDOM_KEY_POOL = tuple(
+    w for w in dict.fromkeys(_RANDOM_WORDS)
+    if w not in {k for pool in (OUTER_KEYS, CATEGORY_ALIASES, INTENT_ALIASES) for k in pool}
+    and w not in {"record", "output", "response", "entry", "bucket", "sector", "domain", "segment",
+                  "kind", "purpose", "task", "type", "category", "intent"}
+)
+
+V2_SEEN_TEMPLATES = (
+    # category first
+    'Return only one JSON object. It must have a single top-level key "{outer}" whose value is an '
+    'object with exactly two keys: "{ck}" holding the category and "{ik}" holding the intent.',
+    # intent first
+    'Return only one JSON object. It must have a single top-level key "{outer}" whose value is an '
+    'object with exactly two keys: "{ik}" holding the intent and "{ck}" holding the category.',
+    # category first
+    'Respond with JSON only. Wrap the answer in an object under the key "{outer}". Inside it, use '
+    '"{ck}" for the category label and "{ik}" for the intent label. Use no other keys.',
+    # intent first
+    'Output exactly one JSON object whose only top-level field is "{outer}". That field contains the '
+    'intent under the name "{ik}" and the category under the name "{ck}".',
+)
+V2_UNSEEN_TEMPLATES = (
+    # intent first
+    'Format: a JSON object with one key, "{outer}", mapping to an object where the intent goes in '
+    '"{ik}" and the category goes in "{ck}". Nothing else.',
+    # category first
+    'Give your answer as strict JSON. Nest two string fields inside "{outer}": "{ck}" (the category) '
+    'and "{ik}" (the intent).',
+)
+# Evaluation conditions for v2: (key pool, template pool).
+V2_EVAL_SETS = {
+    "A_seenkeys_seentpl": ("seen", False),
+    "B_seenkeys_unseentpl": ("seen", True),
+    "C_heldoutkeys_seentpl": ("heldout", False),
+    "D_heldoutkeys_unseentpl": ("heldout", True),
+}
+
+
+def protocol_version(version):
+    return HARD_V2_PROTOCOL_VERSION if version == "v2" else HARD_PROTOCOL_VERSION
+
+
+def assign_spec(source_id, seed=42, unseen=False, version="v1", keys="seen"):
     """Deterministic structure + template choice per source message."""
-    rng = random.Random(f"hard-{seed}-{source_id}")
-    spec = {
-        "outer": rng.choice(OUTER_KEYS),
-        "ck": rng.choice(CATEGORY_ALIASES),
-        "ik": rng.choice(INTENT_ALIASES),
-    }
-    seen_index = rng.randrange(len(SEEN_TEMPLATES))
-    unseen_index = rng.randrange(len(UNSEEN_TEMPLATES))
+    if version == "v1":
+        rng = random.Random(f"hard-{seed}-{source_id}")
+        spec = {
+            "outer": rng.choice(OUTER_KEYS),
+            "ck": rng.choice(CATEGORY_ALIASES),
+            "ik": rng.choice(INTENT_ALIASES),
+        }
+        seen_index = rng.randrange(len(SEEN_TEMPLATES))
+        unseen_index = rng.randrange(len(UNSEEN_TEMPLATES))
+        spec["template"] = f"unseen{unseen_index}" if unseen else f"seen{seen_index}"
+        return spec
+    rng = random.Random(f"hardv2-{seed}-{source_id}")
+    if keys == "random":
+        rng = random.Random(f"hardv2-random-{seed}-{source_id}")
+        outer, ck, ik = rng.sample(RANDOM_KEY_POOL, 3)
+        spec = {"outer": outer, "ck": ck, "ik": ik}
+    else:
+        outers, cks, iks = V2_KEYS[keys]
+        spec = {"outer": rng.choice(outers), "ck": rng.choice(cks), "ik": rng.choice(iks)}
+    seen_index = rng.randrange(len(V2_SEEN_TEMPLATES))
+    unseen_index = rng.randrange(len(V2_UNSEEN_TEMPLATES))
     spec["template"] = f"unseen{unseen_index}" if unseen else f"seen{seen_index}"
+    spec["version"] = "v2"
+    spec["keys"] = keys
     return spec
 
 
 def template_text(spec):
     kind, index = spec["template"][:-1], int(spec["template"][-1])
-    templates = UNSEEN_TEMPLATES if kind == "unseen" else SEEN_TEMPLATES
+    if spec.get("version") == "v2":
+        templates = V2_UNSEEN_TEMPLATES if kind == "unseen" else V2_SEEN_TEMPLATES
+    else:
+        templates = UNSEEN_TEMPLATES if kind == "unseen" else SEEN_TEMPLATES
     return templates[index].format(**spec)
 
 
@@ -69,8 +156,9 @@ def hard_target_json(category, intent, spec):
     return json.dumps({spec["outer"]: {spec["ck"]: category, spec["ik"]: intent}}, ensure_ascii=False)
 
 
-def make_hard_example(source_id, group_id, instruction, category, intent, taxonomy, seed=42, unseen=False):
-    spec = assign_spec(source_id, seed=seed, unseen=unseen)
+def make_hard_example(source_id, group_id, instruction, category, intent, taxonomy, seed=42, unseen=False,
+                      version="v1", keys="seen"):
+    spec = assign_spec(source_id, seed=seed, unseen=unseen, version=version, keys=keys)
     return {
         "source_id": source_id,
         "group_id": group_id,
@@ -82,20 +170,33 @@ def make_hard_example(source_id, group_id, instruction, category, intent, taxono
     }
 
 
-def hard_examples_from_rows(rows, taxonomy, seed=42, unseen=False):
+def hard_examples_from_rows(rows, taxonomy, seed=42, unseen=False, version="v1", keys="seen"):
     return [
         make_hard_example(r["source_id"], r["group_id"], r["instruction"], r["category"], r["intent"],
-                          taxonomy, seed=seed, unseen=unseen)
+                          taxonomy, seed=seed, unseen=unseen, version=version, keys=keys)
         for r in rows
     ]
 
 
-def hard_examples_from_val(samples, taxonomy, seed=42, unseen=False):
+def hard_examples_from_val(samples, taxonomy, seed=42, unseen=False, version="v1", keys="seen"):
     return [
         make_hard_example(s["source_id"], s["group_id"], s["instruction"], s["target"]["category"],
-                          s["target"]["intent"], taxonomy, seed=seed, unseen=unseen)
+                          s["target"]["intent"], taxonomy, seed=seed, unseen=unseen, version=version, keys=keys)
         for s in samples
     ]
+
+
+def eval_sets(val_samples, taxonomy, seed=42, version="v1"):
+    """Named evaluation sets on the same validation messages."""
+    if version == "v1":
+        return {
+            "val_seen": hard_examples_from_val(val_samples, taxonomy, seed=seed),
+            "val_unseen": hard_examples_from_val(val_samples, taxonomy, seed=seed, unseen=True),
+        }
+    return {
+        name: hard_examples_from_val(val_samples, taxonomy, seed=seed, unseen=unseen, version="v2", keys=keys)
+        for name, (keys, unseen) in V2_EVAL_SETS.items()
+    }
 
 
 def score_hard_output(text, target, taxonomy):
