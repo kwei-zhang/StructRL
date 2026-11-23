@@ -1,0 +1,19 @@
+{
+  "sessions": [
+    {
+      "recorded_at_utc": "2026-11-23T02:18:29.354393+00:00",
+      "python": "3.13.16",
+      "versions": {
+        "torch": "2.14.1+cu130",
+        "transformers": "5.24.0",
+        "accelerate": "1.16.0",
+        "huggingface_hub": "2.4.0",
+        "tokenizers": "0.23.3",
+        "safetensors": "0.8.0"
+      },
+      "cuda": "13.0",
+      "gpu": "NVIDIA L4",
+      "colab": true
+    }
+  ]
+}
