@@ -40,6 +40,15 @@ ATTN_IMPLEMENTATION = {"text_config": "sdpa", "vision_config": "sdpa", "audio_co
 THINKING_MARKERS = ("<|think|>", "<|channel>", "<channel|>")
 
 
+def download_bitext_csv():
+    """Download the pinned Bitext CSV (cached by huggingface_hub) and verify its hash."""
+    from huggingface_hub import hf_hub_download
+    csv_path = Path(hf_hub_download(DATASET_ID, CSV_NAME, repo_type="dataset", revision=DATASET_REVISION))
+    if hashlib.sha256(csv_path.read_bytes()).hexdigest() != SOURCE_CSV_SHA256:
+        raise ValueError("Downloaded Bitext CSV differs from the pinned source file")
+    return csv_path
+
+
 def prepare_sample(sample_dir, csv_path=None):
     """Rebuild samples.jsonl and split.json from the pinned Bitext CSV.
 
@@ -52,10 +61,7 @@ def prepare_sample(sample_dir, csv_path=None):
         if manifest["sample_sha256"] != SAMPLE_SHA256:
             raise ValueError("Existing sample differs from the fixed validation sample")
         return sample, manifest
-    if csv_path is None:
-        from huggingface_hub import hf_hub_download
-        csv_path = hf_hub_download(DATASET_ID, CSV_NAME, repo_type="dataset", revision=DATASET_REVISION)
-    csv_path = Path(csv_path)
+    csv_path = download_bitext_csv() if csv_path is None else Path(csv_path)
     csv_digest = hashlib.sha256(csv_path.read_bytes()).hexdigest()
     if csv_digest != SOURCE_CSV_SHA256:
         raise ValueError("Downloaded Bitext CSV differs from the pinned source file")
@@ -127,6 +133,52 @@ def decode_batch(tokenizer, sequences, prompt_width, stop_ids):
     return results
 
 
+def require_bf16_cuda():
+    import torch
+    if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
+        raise RuntimeError("Needs a CUDA GPU with bfloat16 support (Colab L4 or A100, not T4)")
+
+
+def load_tokenizer(model_id=MODEL_ID, revision=MODEL_REVISION):
+    from transformers import AutoTokenizer
+    return AutoTokenizer.from_pretrained(model_id, revision=revision, padding_side="left")
+
+
+def load_model(model_id=MODEL_ID, revision=MODEL_REVISION, adapter_dir=None, device_map="cuda"):
+    """Load the bfloat16 base model, optionally with a saved LoRA adapter, in eval mode."""
+    import torch
+    from transformers import AutoModelForCausalLM
+    model = AutoModelForCausalLM.from_pretrained(
+        model_id, revision=revision, dtype=torch.bfloat16, device_map=device_map,
+        attn_implementation=ATTN_IMPLEMENTATION,
+    )
+    if adapter_dir is not None:
+        from peft import PeftModel
+        model = PeftModel.from_pretrained(model, str(adapter_dir))
+    return model.eval()
+
+
+def generate_outputs(model, tokenizer, texts, stop_ids):
+    """Greedy-decode rendered prompts; return (text, generated_tokens, hit_length_limit) per row."""
+    import torch
+    # The rendered text already starts with <bos>, so do not add it again.
+    inputs = tokenizer(texts, return_tensors="pt", padding=True, add_special_tokens=False).to(model.device)
+    with torch.inference_mode():
+        sequences = model.generate(
+            **inputs, max_new_tokens=MAX_NEW_TOKENS, do_sample=False, num_beams=1,
+            temperature=None, top_p=None, top_k=None, repetition_penalty=1.0,
+            pad_token_id=tokenizer.pad_token_id, use_cache=True,
+        )
+    return decode_batch(tokenizer, sequences.cpu(), inputs["input_ids"].shape[1], stop_ids)
+
+
+def adapter_fingerprint(adapter_dir):
+    """Hash the adapter files, so an evaluation cannot silently switch adapters."""
+    adapter_dir = Path(adapter_dir)
+    return {name: hashlib.sha256((adapter_dir / name).read_bytes()).hexdigest()
+            for name in ("adapter_config.json", "adapter_model.safetensors")}
+
+
 def environment_record(torch):
     return {
         "recorded_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -148,7 +200,7 @@ def append_environment(out, record):
 
 
 def run_baseline(output_dir=OUTPUT_DIR, sample_dir=SAMPLE_DIR, model_id=MODEL_ID,
-                 revision=MODEL_REVISION, batch_size=16, max_examples=None):
+                 revision=MODEL_REVISION, batch_size=16, max_examples=None, adapter_dir=None):
     """Prevent two processes from writing the same run concurrently."""
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -160,10 +212,10 @@ def run_baseline(output_dir=OUTPUT_DIR, sample_dir=SAMPLE_DIR, model_id=MODEL_ID
         except OSError:
             # Some network filesystems (such as Google Drive in Colab) do not support flock.
             print("File locking is unavailable here; do not run this output directory twice at once.", flush=True)
-        return _run_baseline(out, Path(sample_dir), model_id, revision, batch_size, max_examples)
+        return _run_baseline(out, Path(sample_dir), model_id, revision, batch_size, max_examples, adapter_dir)
 
 
-def _run_baseline(out, sample_dir, model_id, revision, batch_size, max_examples):
+def _run_baseline(out, sample_dir, model_id, revision, batch_size, max_examples, adapter_dir):
     """Resume the full fixed sample; max_examples only limits a smoke-test run."""
     if batch_size < 1 or (max_examples is not None and max_examples < 1):
         raise ValueError("batch_size and max_examples must be positive")
@@ -189,11 +241,10 @@ def _run_baseline(out, sample_dir, model_id, revision, batch_size, max_examples)
         return metrics, predictions
 
     import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer, set_seed
-    if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
-        raise RuntimeError("Needs a CUDA GPU with bfloat16 support (Colab L4 or A100, not T4)")
+    from transformers import set_seed
+    require_bf16_cuda()
     set_seed(SEED)
-    tokenizer = AutoTokenizer.from_pretrained(model_id, revision=revision, padding_side="left")
+    tokenizer = load_tokenizer(model_id, revision)
     texts = render_prompts(tokenizer, sample)
     template_sha256 = hashlib.sha256(tokenizer.chat_template.encode()).hexdigest()
     config = {
@@ -211,6 +262,10 @@ def _run_baseline(out, sample_dir, model_id, revision, batch_size, max_examples)
         "length_limit_detection": "No stop token within max_new_tokens.",
         "sampling_seed": manifest["seed"],
     }
+    if adapter_dir is not None:
+        # Only adapter runs carry these keys, so existing base-model configs still match.
+        config["adapter_sha256"] = adapter_fingerprint(adapter_dir)
+        config["adapter_config"] = json.loads((Path(adapter_dir) / "adapter_config.json").read_text())
     config_path = out / "run_config.json"
     # A configuration can only be replaced before any prediction has been saved.
     if predictions and json.loads(config_path.read_text()) != config:
@@ -218,12 +273,10 @@ def _run_baseline(out, sample_dir, model_id, revision, batch_size, max_examples)
     write_json(config_path, config)
     append_environment(out, environment_record(torch))
 
-    print(f"Loading {model_id}@{revision[:12]} in bfloat16...", flush=True)
-    model = AutoModelForCausalLM.from_pretrained(
-        model_id, revision=revision, dtype=torch.bfloat16, device_map="cuda", attn_implementation=ATTN_IMPLEMENTATION,
-    ).eval()
+    suffix = f" with adapter {adapter_dir}" if adapter_dir is not None else ""
+    print(f"Loading {model_id}@{revision[:12]} in bfloat16{suffix}...", flush=True)
+    model = load_model(model_id, revision, adapter_dir)
     stop_ids = stop_token_ids(model.generation_config)
-    pad_id = tokenizer.pad_token_id
     lengths = [len(tokenizer(text, add_special_tokens=False)["input_ids"]) for text in texts]
     write_json(out / "token_lengths.json", {"min": min(lengths), "max": max(lengths)})
     print(f"Running {len(predictions)}/{len(sample)} saved, batch_size={batch_size}, "
@@ -243,16 +296,7 @@ def _run_baseline(out, sample_dir, model_id, revision, batch_size, max_examples)
             end = min(start + batch_size, stop)
             batch = sample[start:end]
             tick = time.perf_counter()
-            # The rendered text already starts with <bos>, so do not add it again.
-            inputs = tokenizer(texts[start:end], return_tensors="pt", padding=True,
-                               add_special_tokens=False).to("cuda")
-            with torch.inference_mode():
-                sequences = model.generate(
-                    **inputs, max_new_tokens=MAX_NEW_TOKENS, do_sample=False, num_beams=1,
-                    temperature=None, top_p=None, top_k=None, repetition_penalty=1.0,
-                    pad_token_id=pad_id,
-                )
-            decoded = decode_batch(tokenizer, sequences.cpu(), inputs["input_ids"].shape[1], stop_ids)
+            decoded = generate_outputs(model, tokenizer, texts[start:end], stop_ids)
             seconds = time.perf_counter() - tick
             results = []
             for item, (text, generated, hit_limit) in zip(batch, decoded):
@@ -288,10 +332,11 @@ if __name__ == "__main__":
     parser.add_argument("--revision", default=MODEL_REVISION)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--max-examples", type=int)
+    parser.add_argument("--adapter-dir", type=Path, help="Evaluate a saved LoRA adapter on top of the base model")
     parser.add_argument("--prepare-sample", action="store_true",
                         help="Rebuild the validation sample from the pinned Bitext CSV if it is missing")
     args = parser.parse_args()
     if args.prepare_sample:
         prepare_sample(args.sample_dir)
     run_baseline(output_dir=args.output_dir, sample_dir=args.sample_dir, revision=args.revision,
-                 batch_size=args.batch_size, max_examples=args.max_examples)
+                 batch_size=args.batch_size, max_examples=args.max_examples, adapter_dir=args.adapter_dir)

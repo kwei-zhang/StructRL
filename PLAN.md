@@ -10,6 +10,8 @@ An additional baseline for the locally available Gemma 4 12B model was started t
 
 A Gemma 4 E4B (`google/gemma-4-E4B-it`) zero-shot baseline runner was added for Colab L4 or A100 GPUs, using Hugging Face transformers in bfloat16 with thinking disabled and greedy decoding. It rebuilds and hash-checks the same validation sample and uses the same scorer. Its notebook is `baseline/Gemma4_E4B/Colab_Gemma_E4B.ipynb`. The runner has been tested only with a stub model so far; no real E4B predictions exist yet. Unlike the 12B run, it uses unquantized weights and the transformers backend, which is the planned training stack.
 
+A LoRA SFT pipeline for E4B was added in `train/sft/Gemma4_E4B/` with a Colab notebook. It trains on the same chat-template prompt as the baseline, supervises only the target JSON and the terminal `<turn|>` token, selects the best epoch on the first 256 validation examples, and evaluates the saved adapter with the unchanged baseline runner. LoRA (r=8, alpha=16, dropout=0.05) targets the text decoder's attention and MLP projections only. It has been verified on CPU with a scaled-down random Gemma 4 model (loss masking against the built-in loss, falling loss, adapter reload, full-evaluation path); it has not yet been run on the real model.
+
 ## 1. Objectives and experiment scope
 
 Research question: can GRPO after SFT further improve instruction following on a structured classification task? Do improvements vary with the model's starting capability and the difficulty of the output constraints? DPO serves as an offline preference learning comparator.
@@ -22,7 +24,7 @@ Output: JSON that satisfies the requirements and contains the correct classifica
 | Main dataset | [Bitext Customer Support](https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset) |
 | Optional later dataset | [Salesforce xLAM Function Calling 60k](https://huggingface.co/datasets/Salesforce/xlam-function-calling-60k); excluded from the first version |
 | First model | `openai-community/gpt2`, 124M |
-| Second model | Gemma 4 E2B; verify the exact checkpoint, access, and training compatibility in stage 0 |
+| Second model | Gemma 4 E4B (`google/gemma-4-E4B-it`, revision `4ecc2ba6`), changed from E2B on 2026-11-22 so that training matches the E4B baseline; trained in bfloat16 with LoRA on a Colab A100 or L4 |
 | Fallback model | `Qwen/Qwen2.5-0.5B-Instruct`; consider if GPT-2 cannot learn the task reliably or resources limit the second model, and document any substitution |
 | Comparisons for each model | Original, SFT-LoRA, SFT → DPO, SFT → GRPO |
 | Initial tools | Python, PyTorch, Transformers, Datasets, PEFT, TRL, JSON Schema validation, and Matplotlib |
@@ -217,6 +219,7 @@ Create files as needed for each stage rather than building a complex framework u
 | `baseline/GPT2/` | Existing GPT-2 notebook, reusable scoring helper, and baseline results |
 | `baseline/Gemma4_12B/` | LM Studio notebook, API runner, and Gemma 4 12B baseline results |
 | `baseline/Gemma4_E4B/` | Colab notebook, transformers runner, and Gemma 4 E4B baseline results |
+| `train/sft/Gemma4_E4B/` | Colab notebook and LoRA SFT trainer for Gemma 4 E4B |
 | `requirements.txt` | Dependency versions verified during the pilot |
 | `configs/` | Model, data, SFT, DPO, and GRPO configurations |
 | `src/data.py` | Data cleaning, grouped splitting, and task construction |
@@ -249,7 +252,7 @@ Use these sources to check model and training interfaces, following the pinned v
 - [Bitext dataset documentation](https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset)
 - [xLAM dataset documentation](https://huggingface.co/datasets/Salesforce/xlam-function-calling-60k)
 - [GPT-2 documentation and context configuration](https://huggingface.co/docs/transformers/model_doc/gpt2)
-- [Gemma 4 E2B model page](https://huggingface.co/google/gemma-4-E2B)
+- [Gemma 4 E4B model page](https://huggingface.co/google/gemma-4-E4B-it)
 - [Qwen2.5-0.5B-Instruct model page](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct)
 - [TRL SFTTrainer: completion loss and PEFT](https://huggingface.co/docs/trl/en/sft_trainer)
 - [TRL DPOTrainer: preference data and reference policy](https://huggingface.co/docs/trl/en/dpo_trainer)
