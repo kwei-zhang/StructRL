@@ -8,6 +8,8 @@ Preparation progress: PyTorch, Transformers, and the local GPT-2 weights have be
 
 An additional baseline for the locally available Gemma 4 12B model was started through LM Studio (MLX 4-bit, reasoning disabled) and paused at the user's request after 1,176 of 2,687 examples. The remaining 1,511 examples can be resumed without regenerating saved predictions. Its notebook is `baseline/Gemma4_12B/LM_Studio_Gemma_12B.ipynb`; it reuses the exact GPT-2 validation sample and scoring rules. Progress is recorded in `baseline/Gemma4_12B/outputs/gemma4_12b_bitext_10pct/metrics.json`. This baseline does not change the proposed smaller Gemma training checkpoint below. Both model folders contain their own notebooks and results. All 13 current scorer, sampler, API-response, and checkpoint tests pass.
 
+A Gemma 4 E4B (`google/gemma-4-E4B-it`) zero-shot baseline runner was added for Colab L4 or A100 GPUs, using Hugging Face transformers in bfloat16 with thinking disabled and greedy decoding. It rebuilds and hash-checks the same validation sample and uses the same scorer. Its notebook is `baseline/Gemma4_E4B/Colab_Gemma_E4B.ipynb`. The runner has been tested only with a stub model so far; no real E4B predictions exist yet. Unlike the 12B run, it uses unquantized weights and the transformers backend, which is the planned training stack.
+
 ## 1. Objectives and experiment scope
 
 Research question: can GRPO after SFT further improve instruction following on a structured classification task? Do improvements vary with the model's starting capability and the difficulty of the output constraints? DPO serves as an offline preference learning comparator.
@@ -214,6 +216,7 @@ Create files as needed for each stage rather than building a complex framework u
 | --- | --- |
 | `baseline/GPT2/` | Existing GPT-2 notebook, reusable scoring helper, and baseline results |
 | `baseline/Gemma4_12B/` | LM Studio notebook, API runner, and Gemma 4 12B baseline results |
+| `baseline/Gemma4_E4B/` | Colab notebook, transformers runner, and Gemma 4 E4B baseline results |
 | `requirements.txt` | Dependency versions verified during the pilot |
 | `configs/` | Model, data, SFT, DPO, and GRPO configurations |
 | `src/data.py` | Data cleaning, grouped splitting, and task construction |

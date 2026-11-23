@@ -4,7 +4,6 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import csv
 import fcntl
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,8 +13,8 @@ import urllib.error
 import urllib.request
 
 from utils.baseline_utils import (
-    CSV_FIELDS, PROTOCOL_VERSION, csv_record, export_csv, score_output,
-    summarize, write_json,
+    CSV_FIELDS, PROTOCOL_VERSION, csv_record, export_csv, load_predictions,
+    load_sample, score_output, summarize, write_json,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -65,18 +64,6 @@ def parse_response(response, model_id):
     return output, generated
 
 
-def load_sample(sample_dir):
-    sample_dir = Path(sample_dir)
-    sample = [json.loads(line) for line in (sample_dir / "samples.jsonl").read_text().splitlines()]
-    manifest = json.loads((sample_dir / "split.json").read_text())
-    digest = hashlib.sha256(json.dumps(sample, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    if digest != manifest["sample_sha256"] or manifest["protocol"] != PROTOCOL_VERSION:
-        raise ValueError("Saved samples do not match the fixed baseline protocol")
-    if len(sample) != manifest["sample_size"] or [row["source_id"] for row in sample] != manifest["selected_source_ids"]:
-        raise ValueError("Saved sample order or count differs from the split manifest")
-    return sample, manifest
-
-
 def resolve_instance(response, models, model_id, context_length):
     """Verify a renamed instance after LM Studio reloads the same model."""
     instance_id = response.get("model_instance_id")
@@ -86,40 +73,6 @@ def resolve_instance(response, models, model_id, context_length):
                 if instance["id"] == instance_id and instance["config"]["context_length"] == context_length:
                     return instance_id
     raise ValueError("Response instance does not belong to the requested model and context")
-
-
-def load_predictions(path, sample, taxonomy):
-    if not path.exists():
-        return []
-    predictions = []
-    valid_end = 0
-    with path.open("rb") as stream:
-        lines = stream.readlines()
-    for index, line in enumerate(lines):
-        try:
-            row = json.loads(line)
-        except (ValueError, UnicodeError):
-            if index != len(lines) - 1 or line.endswith(b"\n"):
-                raise ValueError("Corrupted prediction checkpoint")
-            # Only an incomplete final line can result from an interrupted write.
-            with path.open("r+b") as stream:
-                stream.truncate(valid_end)
-            print("Removed an incomplete final checkpoint record.", flush=True)
-            break
-        if index >= len(sample):
-            raise ValueError("Checkpoint contains too many predictions")
-        item = sample[index]
-        if any(row[key] != item[key] for key in ("source_id", "group_id", "instruction", "target")):
-            raise ValueError("Checkpoint does not match the selected sample")
-        scores = score_output(row["output"], item["target"], taxonomy)
-        if any(row[key] != value for key, value in scores.items()):
-            raise ValueError("Checkpoint scores do not match the current scorer")
-        predictions.append(row)
-        valid_end += len(line)
-    if predictions and len(predictions) == len(lines) and not lines[-1].endswith(b"\n"):
-        with path.open("ab") as stream:
-            stream.write(b"\n")
-    return predictions
 
 
 def generate_one(item, taxonomy, base_url, model_id, generation):
