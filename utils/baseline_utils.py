@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import math
+from pathlib import Path
 import random
 import unicodedata
 
@@ -172,3 +173,49 @@ def summarize(predictions, expected, generation_seconds):
         "generation_seconds": generation_seconds,
         "updated_at_utc": datetime.now(timezone.utc).isoformat(),
     }
+
+
+def load_sample(sample_dir):
+    sample_dir = Path(sample_dir)
+    sample = [json.loads(line) for line in (sample_dir / "samples.jsonl").read_text().splitlines()]
+    manifest = json.loads((sample_dir / "split.json").read_text())
+    digest = hashlib.sha256(json.dumps(sample, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    if digest != manifest["sample_sha256"] or manifest["protocol"] != PROTOCOL_VERSION:
+        raise ValueError("Saved samples do not match the fixed baseline protocol")
+    if len(sample) != manifest["sample_size"] or [row["source_id"] for row in sample] != manifest["selected_source_ids"]:
+        raise ValueError("Saved sample order or count differs from the split manifest")
+    return sample, manifest
+
+
+def load_predictions(path, sample, taxonomy):
+    if not path.exists():
+        return []
+    predictions = []
+    valid_end = 0
+    with path.open("rb") as stream:
+        lines = stream.readlines()
+    for index, line in enumerate(lines):
+        try:
+            row = json.loads(line)
+        except (ValueError, UnicodeError):
+            if index != len(lines) - 1 or line.endswith(b"\n"):
+                raise ValueError("Corrupted prediction checkpoint")
+            # Only an incomplete final line can result from an interrupted write.
+            with path.open("r+b") as stream:
+                stream.truncate(valid_end)
+            print("Removed an incomplete final checkpoint record.", flush=True)
+            break
+        if index >= len(sample):
+            raise ValueError("Checkpoint contains too many predictions")
+        item = sample[index]
+        if any(row[key] != item[key] for key in ("source_id", "group_id", "instruction", "target")):
+            raise ValueError("Checkpoint does not match the selected sample")
+        scores = score_output(row["output"], item["target"], taxonomy)
+        if any(row[key] != value for key, value in scores.items()):
+            raise ValueError("Checkpoint scores do not match the current scorer")
+        predictions.append(row)
+        valid_end += len(line)
+    if predictions and len(predictions) == len(lines) and not lines[-1].endswith(b"\n"):
+        with path.open("ab") as stream:
+            stream.write(b"\n")
+    return predictions

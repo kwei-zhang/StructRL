@@ -1,0 +1,59 @@
+{
+  "mode": "pilot",
+  "device": "mps",
+  "train_examples": 1080,
+  "best_epoch": 3,
+  "training_seconds": 332.96,
+  "adapter_dir": "/Users/kaiwei/UT/ECE/ECE1508RL/StructRL/train/sft/GPT2/outputs/gpt2_sft_medium_pilot/best_adapter",
+  "last_eval_record": {
+    "epoch": 3,
+    "global_step": 204,
+    "train_loss": 0.166329,
+    "epoch_seconds": 96.87,
+    "eval_split": "val_subset",
+    "eval_size": 256,
+    "rates": {
+      "json_valid": 1.0,
+      "schema_compliant": 0.9453125,
+      "category_correct": 0.828125,
+      "intent_correct": 0.53515625,
+      "all_correct": 0.52734375
+    },
+    "mean_reward": 0.7498046875,
+    "length_limit_count": 0
+  },
+  "full_validation_metrics": {
+    "status": "complete",
+    "evaluated": 2687,
+    "expected": 2687,
+    "counts": {
+      "json_valid": 2687,
+      "schema_compliant": 2553,
+      "category_correct": 2251,
+      "intent_correct": 1459,
+      "all_correct": 1435
+    },
+    "rates": {
+      "json_valid": 1.0,
+      "schema_compliant": 0.9501302567919613,
+      "category_correct": 0.8377372534425009,
+      "intent_correct": 0.5429847413472274,
+      "all_correct": 0.5340528470413101
+    },
+    "mean_reward": 0.7597320431708225,
+    "failure_counts": {
+      "wrong_label": 1118,
+      "schema_violation": 134
+    },
+    "length_limit_count": 0,
+    "generation_seconds": 124.24330553691834,
+    "updated_at_utc": "2026-11-17T16:14:40.793412+00:00"
+  },
+  "original_gpt2_baseline_rates": {
+    "json_valid": 0.0,
+    "schema_compliant": 0.0,
+    "category_correct": 0.0,
+    "intent_correct": 0.0,
+    "all_correct": 0.0
+  }
+}
