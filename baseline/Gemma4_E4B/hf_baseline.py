@@ -35,6 +35,8 @@ SEED = 42
 SOURCE_CSV_SHA256 = "6f81102b0100b97b8468eb04368033a23206bf1fde9d53500d5806ec1001a434"
 SAMPLE_SHA256 = "854a5c34a38a975e66d667ff1b4459f1ba92bda5944f0c366a613e9c639a9754"
 MAX_NEW_TOKENS = 64
+# The audio encoder has no SDPA support; it is unused for text-only prompts.
+ATTN_IMPLEMENTATION = {"text_config": "sdpa", "vision_config": "sdpa", "audio_config": "eager"}
 THINKING_MARKERS = ("<|think|>", "<|channel>", "<channel|>")
 
 
@@ -198,7 +200,7 @@ def _run_baseline(out, sample_dir, model_id, revision, batch_size, max_examples)
         "protocol": PROTOCOL_VERSION, "sample_sha256": manifest["sample_sha256"],
         "model_id": model_id, "model_revision": revision,
         "backend": "Hugging Face transformers generate()", "device": "cuda", "dtype": "bfloat16",
-        "attn_implementation": "sdpa", "seed": SEED, "batch_size": batch_size,
+        "attn_implementation": ATTN_IMPLEMENTATION, "seed": SEED, "batch_size": batch_size,
         "padding_side": "left",
         "generation": {"max_new_tokens": MAX_NEW_TOKENS, "do_sample": False, "num_beams": 1,
                        "repetition_penalty": 1.0},
@@ -210,14 +212,15 @@ def _run_baseline(out, sample_dir, model_id, revision, batch_size, max_examples)
         "sampling_seed": manifest["seed"],
     }
     config_path = out / "run_config.json"
-    if config_path.exists() and json.loads(config_path.read_text()) != config:
+    # A configuration can only be replaced before any prediction has been saved.
+    if predictions and json.loads(config_path.read_text()) != config:
         raise ValueError("Existing output has a different configuration; choose a new output directory")
     write_json(config_path, config)
     append_environment(out, environment_record(torch))
 
     print(f"Loading {model_id}@{revision[:12]} in bfloat16...", flush=True)
     model = AutoModelForCausalLM.from_pretrained(
-        model_id, revision=revision, dtype=torch.bfloat16, device_map="cuda", attn_implementation="sdpa",
+        model_id, revision=revision, dtype=torch.bfloat16, device_map="cuda", attn_implementation=ATTN_IMPLEMENTATION,
     ).eval()
     stop_ids = stop_token_ids(model.generation_config)
     pad_id = tokenizer.pad_token_id
