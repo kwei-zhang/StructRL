@@ -1,7 +1,8 @@
-"""Run the fixed Bitext validation baseline for Gemma 4 E4B with Hugging Face transformers.
+"""Run the fixed Bitext validation baseline for Gemma 4 E4B or E2B with Hugging Face transformers.
 
 Built for a CUDA GPU with bfloat16 support (Colab L4 or A100). Reuses the GPT-2
 validation sample, prompts, and strict scorer, and resumes from predictions.jsonl.
+Choose the model with --model (e4b by default) or MODELS[name] from Python.
 """
 
 import argparse
@@ -26,10 +27,22 @@ from utils.baseline_utils import (
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLE_DIR = ROOT / "baseline/GPT2/outputs/gpt2_bitext_10pct"
-OUTPUT_DIR = ROOT / "baseline/Gemma4_E4B/outputs/gemma4_e4b_bitext_10pct"
-MODEL_ID = "google/gemma-4-E4B-it"
-# Revision checked on 2026-11-22; pass --revision to evaluate a different snapshot.
-MODEL_REVISION = "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c"
+# Both models share the chat template, tokenizer, stop tokens, and audio tower, so the
+# same prompts, decoding, and attention settings apply. Revisions are pinned; pass
+# --revision to evaluate a different snapshot.
+MODELS = {
+    # Revision checked on 2026-11-22.
+    "e4b": {"model_id": "google/gemma-4-E4B-it", "revision": "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c",
+            "output_dir": ROOT / "baseline/Gemma4_E4B/outputs/gemma4_e4b_bitext_10pct"},
+    # Revision checked on 2026-11-23.
+    "e2b": {"model_id": "google/gemma-4-E2B-it", "revision": "4adf15748de9e1a0097b6274cee9c15836c41c37",
+            "output_dir": ROOT / "baseline/Gemma4_E2B/outputs/gemma4_e2b_bitext_10pct"},
+}
+# E4B stays the default, so existing E4B runs and their run_config.json files are unchanged.
+DEFAULT_MODEL = "e4b"
+OUTPUT_DIR = MODELS[DEFAULT_MODEL]["output_dir"]
+MODEL_ID = MODELS[DEFAULT_MODEL]["model_id"]
+MODEL_REVISION = MODELS[DEFAULT_MODEL]["revision"]
 SEED = 42
 # Fingerprints of the fixed validation sample, so a rebuilt sample must match exactly.
 SOURCE_CSV_SHA256 = "6f81102b0100b97b8468eb04368033a23206bf1fde9d53500d5806ec1001a434"
@@ -327,9 +340,10 @@ def _run_baseline(out, sample_dir, model_id, revision, batch_size, max_examples,
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
+    parser.add_argument("--model", choices=sorted(MODELS), default=DEFAULT_MODEL)
+    parser.add_argument("--output-dir", type=Path, help="Defaults to the chosen model's output folder")
     parser.add_argument("--sample-dir", type=Path, default=SAMPLE_DIR)
-    parser.add_argument("--revision", default=MODEL_REVISION)
+    parser.add_argument("--revision", help="Defaults to the chosen model's pinned revision")
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--max-examples", type=int)
     parser.add_argument("--adapter-dir", type=Path, help="Evaluate a saved LoRA adapter on top of the base model")
@@ -338,5 +352,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.prepare_sample:
         prepare_sample(args.sample_dir)
-    run_baseline(output_dir=args.output_dir, sample_dir=args.sample_dir, revision=args.revision,
+    settings = MODELS[args.model]
+    run_baseline(output_dir=args.output_dir or settings["output_dir"], sample_dir=args.sample_dir,
+                 model_id=settings["model_id"], revision=args.revision or settings["revision"],
                  batch_size=args.batch_size, max_examples=args.max_examples, adapter_dir=args.adapter_dir)

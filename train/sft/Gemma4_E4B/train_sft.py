@@ -1,9 +1,10 @@
-"""LoRA SFT for Gemma 4 E4B (bfloat16, CUDA), evaluated with the E4B baseline runner.
+"""LoRA SFT for Gemma 4 E4B or E2B (bfloat16, CUDA), evaluated with the Gemma 4 baseline runner.
 
 Training uses the same chat-template prompt as the baseline and supervises only the
 target JSON plus the terminal <turn|> token. The best epoch is chosen on the first
 256 validation examples; the saved adapter is then evaluated on the full 2,687-example
 validation set by baseline/Gemma4_E4B/hf_baseline.py with identical decoding.
+Choose the model with --model (e4b by default) or SFTConfig.for_model(name, ...).
 """
 
 import argparse
@@ -21,7 +22,8 @@ from utils.baseline_utils import score_output, summarize, write_json
 from utils.data_utils import DEFAULT_SPLITS_DIR, format_sft_example, prepare_or_load_splits, select_stratified_subset
 
 ROOT = Path(__file__).resolve().parents[3]
-OUTPUT_ROOT = ROOT / "train/sft/Gemma4_E4B/outputs"
+OUTPUT_ROOTS = {"e4b": ROOT / "train/sft/Gemma4_E4B/outputs", "e2b": ROOT / "train/sft/Gemma4_E2B/outputs"}
+OUTPUT_ROOT = OUTPUT_ROOTS[hb.DEFAULT_MODEL]
 END_OF_TURN = "<turn|>"
 # Attention and MLP projections of the text decoder only; vision and audio towers stay frozen.
 LORA_TARGET_MODULES = (
@@ -53,6 +55,12 @@ class SFTConfig:
     model_id: str = hb.MODEL_ID
     revision: str = hb.MODEL_REVISION
     target_modules: str = LORA_TARGET_MODULES
+
+    @classmethod
+    def for_model(cls, model, **overrides):
+        """Config for a model key in hb.MODELS ("e4b" or "e2b"), with its pinned revision."""
+        settings = hb.MODELS[model]
+        return cls(model_id=settings["model_id"], revision=settings["revision"], **overrides)
 
 
 def tokenize_example(example, tokenizer, prompt_text, end_id):
@@ -263,7 +271,10 @@ def evaluate_full(output_dir, sample_dir, batch_size=16):
     history = json.loads((out / "training_history.json").read_text())
     if history.get("status") != "complete":
         raise RuntimeError("Training has not completed")
-    metrics, predictions = hb.run_baseline(out / "validation", sample_dir, batch_size=batch_size,
+    # Evaluate on the base model the adapter was trained on, not the runner's default model.
+    trained = json.loads((out / "run_config.json").read_text())
+    metrics, predictions = hb.run_baseline(out / "validation", sample_dir, model_id=trained["model_id"],
+                                           revision=trained["model_revision"], batch_size=batch_size,
                                            adapter_dir=out / "best_adapter")
     write_json(out / "summary.json", {
         "best_epoch": history["best_epoch"], "training_seconds": history["training_seconds"],
@@ -275,6 +286,7 @@ def evaluate_full(output_dir, sample_dir, batch_size=16):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", choices=sorted(hb.MODELS), default=hb.DEFAULT_MODEL)
     parser.add_argument("--mode", choices=("sanity", "pilot", "full"), default="pilot")
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--sample-dir", type=Path, default=hb.SAMPLE_DIR)
@@ -285,10 +297,10 @@ if __name__ == "__main__":
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--skip-full-val", action="store_true")
     args = parser.parse_args()
-    config = SFTConfig(mode=args.mode, epochs=args.epochs, batch_size=args.batch_size,
-                       grad_accum_steps=args.grad_accum_steps, learning_rate=args.lr,
-                       gradient_checkpointing=args.gradient_checkpointing)
-    output_dir = args.output_dir or OUTPUT_ROOT / f"gemma4_e4b_sft_{args.mode}"
+    config = SFTConfig.for_model(args.model, mode=args.mode, epochs=args.epochs, batch_size=args.batch_size,
+                                 grad_accum_steps=args.grad_accum_steps, learning_rate=args.lr,
+                                 gradient_checkpointing=args.gradient_checkpointing)
+    output_dir = args.output_dir or OUTPUT_ROOTS[args.model] / f"gemma4_{args.model}_sft_{args.mode}"
     train(config, output_dir, args.sample_dir)
     if not args.skip_full_val and args.mode != "sanity":
         evaluate_full(output_dir, args.sample_dir)

@@ -12,8 +12,10 @@ Evaluating structured instruction following in language models by comparing LoRA
 | Gemma 4 12B (MLX 4-bit, LM Studio) | [Gemma notebook](baseline/Gemma4_12B/LM_Studio_Gemma_12B.ipynb) | [Gemma CSV](baseline/Gemma4_12B/outputs/gemma4_12b_bitext_10pct/baseline.csv) |
 | Gemma 4 E4B (bfloat16, transformers on Colab) | [Gemma E4B Colab notebook](baseline/Gemma4_E4B/Colab_Gemma_E4B.ipynb) | [85.37% all correct](results/gemma4_e4b/baseline/metrics.json) |
 | Gemma 4 E4B — LoRA SFT Full, 1 epoch (Colab) | [Gemma E4B SFT Colab notebook](train/sft/Gemma4_E4B/Colab_SFT_Gemma_E4B.ipynb) | [99.89% all correct](results/gemma4_e4b/sft_full_1ep/metrics.json); see [results/gemma4_e4b/](results/gemma4_e4b/) |
+| Gemma 4 E2B (bfloat16, transformers on Colab) | [Gemma Colab baseline notebook](baseline/Gemma4_E4B/Colab_Gemma_E4B.ipynb) with `MODEL = "e2b"` | Not run yet |
+| Gemma 4 E2B — LoRA SFT (Colab) | [Gemma Colab SFT notebook](train/sft/Gemma4_E4B/Colab_SFT_Gemma_E4B.ipynb) with `MODEL = "e2b"` | Not run yet |
 
-Existing GPT-2 baseline code and results are grouped under `baseline/GPT2/`, GPT-2 LoRA SFT, DPO, and GRPO code and checkpoints under `train/sft/GPT2/`, `train/dpo/GPT2/`, and `train/grpo/GPT2/`, and Gemma files under `baseline/Gemma4_12B/` and `baseline/Gemma4_E4B/`.
+Existing GPT-2 baseline code and results are grouped under `baseline/GPT2/`, GPT-2 LoRA SFT, DPO, and GRPO code and checkpoints under `train/sft/GPT2/`, `train/dpo/GPT2/`, and `train/grpo/GPT2/`, and Gemma files under `baseline/Gemma4_12B/` and `baseline/Gemma4_E4B/`. The Gemma 4 runner, trainer, and Colab notebooks in the `Gemma4_E4B` folders serve both E4B and E2B; E2B outputs go to `baseline/Gemma4_E2B/outputs/` and `train/sft/Gemma4_E2B/outputs/`.
 
 ## Run the GPT-2 baseline notebook
 
@@ -88,34 +90,34 @@ The output directory contains `baseline.csv`, `predictions.jsonl` (including ful
 
 `generated_tokens` comes from LM Studio's reported output-token count. The native API does not expose an explicit stop reason, so `hit_length_limit` means the reported count reached the 64-token budget. The exact weight revision is unavailable through this API; the local model identity, size, architecture, format, and quantization are recorded instead. This local 12B baseline is additional to the smaller Gemma model proposed for future training. Differences from GPT-2 also include prior training, tokenizer, quantization, chat template, and inference backend, so this comparison does not isolate parameter count or the effect of RL.
 
-## Gemma 4 E4B baseline on Google Colab
+## Gemma 4 E4B and E2B baselines on Google Colab
 
-Open [baseline/Gemma4_E4B/Colab_Gemma_E4B.ipynb](baseline/Gemma4_E4B/Colab_Gemma_E4B.ipynb) in Colab with an **L4 or A100** runtime. A T4 does not support bfloat16, and the model's 8B parameters with embeddings need about 16 GB in bfloat16. The notebook mounts Google Drive, gets the code (a private-repository clone with a read-only `GITHUB_TOKEN` Colab secret, or a project copy in Drive), installs `transformers>=5.5`, rebuilds the validation sample, runs a 32-example smoke test, and then runs the full set.
+Open [baseline/Gemma4_E4B/Colab_Gemma_E4B.ipynb](baseline/Gemma4_E4B/Colab_Gemma_E4B.ipynb) in Colab with an **L4 or A100** runtime, and set `MODEL = "e2b"` or `MODEL = "e4b"` in the first code cell. Each model writes to its own Drive folder, `outputs/gemma4_<model>_bitext_10pct`. A T4 does not support bfloat16. In bfloat16, E4B (8B parameters with embeddings) needs about 16 GB and E2B (5B) about 10 GB. The notebook mounts Google Drive, gets the code (a private-repository clone with a read-only `GITHUB_TOKEN` Colab secret, or a project copy in Drive), installs `transformers>=5.5`, rebuilds the validation sample, runs a 32-example smoke test, and then runs the full set.
 
-The runner [hf_baseline.py](baseline/Gemma4_E4B/hf_baseline.py) evaluates `google/gemma-4-E4B-it` at revision `4ecc2ba63bcac23ba4a767fc87025b1450f84c9c` in bfloat16. It applies the chat template to a single user turn with `enable_thinking=False`, uses greedy decoding with at most 64 new tokens and batch size 16, and scores the decoded text without JSON repair. It stops if a thinking marker appears in the rendered prompt or the output. `hit_length_limit` is exact here: no stop token within 64 tokens.
+The runner [hf_baseline.py](baseline/Gemma4_E4B/hf_baseline.py) evaluates `google/gemma-4-E4B-it` at revision `4ecc2ba63bcac23ba4a767fc87025b1450f84c9c` (`--model e4b`, the default) or `google/gemma-4-E2B-it` at revision `4adf15748de9e1a0097b6274cee9c15836c41c37` (`--model e2b`) in bfloat16. The two models share the chat template, tokenizer, stop tokens, and audio tower, so prompts, decoding, and attention settings are identical. It applies the chat template to a single user turn with `enable_thinking=False`, uses greedy decoding with at most 64 new tokens and batch size 16, and scores the decoded text without JSON repair. It stops if a thinking marker appears in the rendered prompt or the output. `hit_length_limit` is exact here: no stop token within 64 tokens.
 
 The GPT-2 outputs are not tracked in git, so the runner downloads the pinned Bitext CSV and rebuilds the 2,687-example sample. It refuses to run unless both the CSV hash and the sample hash match the recorded GPT-2 split. Outputs are written to Drive and resume from `predictions.jsonl`. A `PAUSE` file works as it does for the 12B runner. Changing the batch size, revision, or chat template requires a new output directory. Package versions and the GPU are recorded per session in `environment.json`.
 
 The runner can also be started from the project root on any CUDA machine:
 
 ```bash
-python -m baseline.Gemma4_E4B.hf_baseline --prepare-sample
+python -m baseline.Gemma4_E4B.hf_baseline --model e2b --prepare-sample
 ```
 
 Compared with the 12B baseline, this run uses unquantized weights and transformers instead of MLX 4-bit through LM Studio, so differences reflect backend and precision as well as model size.
 
-## Gemma 4 E4B LoRA SFT on Google Colab
+## Gemma 4 E4B and E2B LoRA SFT on Google Colab
 
-Open [train/sft/Gemma4_E4B/Colab_SFT_Gemma_E4B.ipynb](train/sft/Gemma4_E4B/Colab_SFT_Gemma_E4B.ipynb) in Colab with an **A100** runtime (recommended) or an **L4**. Getting the code works the same way as in the baseline notebook. The notebook runs an optional 32-example sanity check, full SFT on all 12,869 SFT-split examples (3 epochs by default; the archived run used `epochs=1`), full validation, and a comparison with the E4B baseline metrics on Drive. A 1,080-example pilot is still available with `--mode pilot`. Unlike the GPT-2 DPO and GRPO runs, which start from the pilot SFT checkpoint, this run uses the full split. A strong full-SFT result may leave little headroom for RL comparisons. The archived 1-epoch run reached 99.89% all correct (2,684 of 2,687), up from 85.37% zero-shot; details are in [results/gemma4_e4b/](results/gemma4_e4b/).
+Open [train/sft/Gemma4_E4B/Colab_SFT_Gemma_E4B.ipynb](train/sft/Gemma4_E4B/Colab_SFT_Gemma_E4B.ipynb) in Colab with an **A100** runtime (recommended) or an **L4**. Getting the code works the same way as in the baseline notebook. The first code cell sets `MODEL` (`"e2b"` or `"e4b"`), `SFT_MODE` (`"full"` or `"pilot"`), and `EPOCHS`; each combination writes to its own Drive folder, `outputs/gemma4_<model>_sft_<mode>_<epochs>ep`. The notebook runs an optional 32-example sanity check, SFT, full validation, and a comparison with the same model's baseline metrics on Drive. The full mode trains on all 12,869 SFT-split examples; the archived E4B run used full mode with 1 epoch. A 1,080-example pilot is still available with `--mode pilot`. Unlike the GPT-2 DPO and GRPO runs, which start from the pilot SFT checkpoint, this run uses the full split. A strong full-SFT result may leave little headroom for RL comparisons. The archived 1-epoch run reached 99.89% all correct (2,684 of 2,687), up from 85.37% zero-shot; details are in [results/gemma4_e4b/](results/gemma4_e4b/).
 
 The trainer [train_sft.py](train/sft/Gemma4_E4B/train_sft.py) uses the SFT split from `data/splits/bitext_medium_v1/`. Each example is the baseline's chat-template prompt (thinking disabled) followed by the target JSON and `<turn|>`, which is the token generation stops on. Only the JSON and `<turn|>` are supervised. Batches are left-padded so logits are computed only for the final positions, which avoids materializing the 262K-token vocabulary over the whole prompt. LoRA (r=8, alpha=16, dropout=0.05) is applied to `q/k/v/o_proj` and `gate/up/down_proj` of the text decoder only, on a bfloat16 base with float32 adapter weights. Training uses AdamW with learning rate 1e-4, a cosine schedule with 5% warmup, and an effective batch of 16 (8x2 on an A100; 4x4 with gradient checkpointing on an L4).
 
-After each epoch the model is scored on the first 256 validation examples, and the best epoch's adapter is saved to `best_adapter/`. The full 2,687-example evaluation then loads the base model plus that adapter through `baseline/Gemma4_E4B/hf_baseline.py --adapter-dir`, with the same decoding and scoring as the baseline, and records the adapter's hashes in its `run_config.json`. Training restarts from the beginning after a disconnect; a completed training run is skipped on rerun, and the full evaluation resumes from its checkpoint.
+After each epoch the model is scored on the first 256 validation examples, and the best epoch's adapter is saved to `best_adapter/`. The full 2,687-example evaluation then loads the base model recorded in the run's `run_config.json` plus that adapter through `baseline/Gemma4_E4B/hf_baseline.py --adapter-dir`, with the same decoding and scoring as the baseline, and records the adapter's hashes in its `run_config.json`. Training restarts from the beginning after a disconnect; a completed training run is skipped on rerun, and the full evaluation resumes from its checkpoint.
 
 From the project root on any CUDA machine:
 
 ```bash
-python -m train.sft.Gemma4_E4B.train_sft --mode full
+python -m train.sft.Gemma4_E4B.train_sft --model e2b --mode full --epochs 1
 ```
 
 ## GPT-2 LoRA SFT on Bitext (Medium protocol)
