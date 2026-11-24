@@ -4,9 +4,9 @@ Personal workspace for experiments that are not yet part of the shared pipeline.
 shared code in `utils/` (data splits, prompts, scorer, LoRA, training loop, greedy evaluation) without
 modifying it. Training outputs go to `yuehengshi/outputs/` (gitignored).
 
-Last updated: 2026-11-23. Machine: MacBook Pro M1 Pro, 16 GB, MPS. All runs use data seed 42, the fixed
-2,687-message validation set, and greedy decoding with 64 new tokens. All numbers below are validation
-numbers from one training seed unless stated otherwise.
+Last updated: 2026-11-24. Machine: MacBook Pro M1 Pro, 16 GB, MPS. All runs use data seed 42, the fixed
+2,687-message validation set (and the 2,580-message test split where stated), and greedy decoding with 64
+new tokens. All numbers below are validation numbers from one training seed unless stated otherwise.
 
 ## Status summary
 
@@ -30,20 +30,16 @@ numbers from one training seed unless stated otherwise.
 | GRPO with seen key names cannot fix it | 2.8% of groups had reward variance; C +1.7 points |
 | GRPO with random key names fixes much of it, from reward alone | C 47.9% to 83.0% (1,001 fixed / 58 regressed) |
 | A stronger base model does not have the problem | Qwen SFT pilot (1,080 rows): A 97.4%, C 95.5%, D 90.8%; no C failure uses a training key name |
+| GRPO vs SFT on the same random-key data, at matched lr 2e-5 (3 training seeds, **test split**) | C: GRPO 80.8% ± 2.1 vs SFT 65.3% ± 2.6 (+15.5, every seed p<1e-50); B: −4.6; D: −3.4 |
+| The C gain is not just more updates | Budget-matched SFT (2 epochs, 484 updates): C 74.5% vs GRPO 82.9% (332 / 115 fixed / regressed); D tie (46.6 vs 46.0, n.s.) |
+| Validation and test agree | Every GPT-2 Hard v2 model is within 2 points between val and test on every set |
 
 **Results that are not solid yet**
 
-- GRPO vs SFT on the same random-key data. At matched lr 2e-5: GRPO better on C (83.0% vs 68.3%), worse on D
-  (47.3% vs 52.5%). One seed; update budgets differ (GRPO 483 updates, SFT 242).
-- All Hard numbers are validation numbers; no test-split numbers yet.
+- Which method is better overall depends on the set and the lr: SFT at lr 2e-4 on random keys reaches C 99.3% and
+  D 58.1% (test), far above GRPO, but loses 11 points on B. No lr sweep for GRPO was run.
 - Qwen vs GPT-2 differs in size, pretraining, instruction tuning and tokenizer, so the gap cannot be
-  attributed to model size alone.
-
-**Planned next (scripts ready, running overnight)**
-
-- Seeds 43/44 for random-key GRPO and the lr-matched SFT control.
-- Budget-matched SFT control (lr 2e-5, 2 epochs = 484 updates).
-- Test-split evaluation of all final GPT-2 Hard v2 models (`eval_test_hard.py`).
+  attributed to model size alone. Qwen numbers are one seed, validation only.
 
 **Questions for the team**
 
@@ -254,9 +250,49 @@ All non-A differences have p<1e-7.
 12. **At matched lr, GRPO is better on held-out names with seen wordings, worse with unseen wordings.** C:
     GRPO 83.0% vs SFT 68.3% (+14.7). D: GRPO 47.3% vs SFT 52.5% (-5.2). RL learns the copying skill faster
     per update on the prompt style it trains on, but transfers less to new wordings.
-13. Caveats: one seed; the update budgets still differ (SFT 242 updates, 1 gold target per prompt;
-    GRPO 483 updates, 8 samples per prompt, about 4x the wall-clock time). GRPO needs no gold labels,
-    only the reward function.
+13. GRPO needs no gold labels, only the reward function, but costs about 4x the wall-clock time
+    (8 samples per prompt).
+
+### Seeds 43/44, budget-matched control, and test split
+
+Training seeds 42/43/44 (`--train-seed`; data, specs and eval sets unchanged). Budget-matched control: SFT
+control at lr 2e-5 for 2 epochs (484 updates, vs GRPO 483). All final models were also evaluated on the
+test split (2,580 messages, no overlap with train or validation, `eval_test_hard.py`).
+
+Test split, all-correct (mean ± std over 3 training seeds, range in brackets):
+
+| Run | A | B | C | D |
+|---|---|---|---|---|
+| SFT full (start) | 99.5% | 99.4% | 47.4% | 37.1% |
+| GRPO, seen keys | 99.5% | 99.5% | 49.7% | 38.4% |
+| SFT control, random keys, lr 2e-4 | 99.3% | 87.7% | **99.3%** | **58.1%** |
+| SFT control, random keys, lr 2e-5 (3 seeds) | 99.3 ± 0.1 | **99.1 ± 0.2** | 65.3 ± 2.6 [63.3–68.2] | 49.4 ± 1.7 [47.7–51.0] |
+| SFT control, random keys, lr 2e-5, 2 epochs | 99.1% | 97.6% | 74.5% | 46.6% |
+| GRPO, random keys, lr 2e-5 (3 seeds) | 99.5 ± 0.1 | 94.5 ± 2.3 [91.9–96.2] | 80.8 ± 2.1 [78.6–82.9] | 46.1 ± 0.1 [46.0–46.2] |
+
+Validation means over the same 3 seeds: control 98.8 / 98.4 / 65.1 / 50.6, GRPO 98.6 / 94.6 / 81.0 / 47.5.
+
+Paired on test, GRPO vs control (fixed / regressed):
+
+| Comparison | A | B | C | D |
+|---|---|---|---|---|
+| seed 42 vs lr 2e-5 control seed 42 | 7 / 6 | 7 / 77 | 463 / 84 | 156 / 286 |
+| seed 43 vs control seed 43 | 9 / 2 | 7 / 107 | 520 / 64 | 209 / 248 (p=0.08) |
+| seed 44 vs control seed 44 | 7 / 5 | 8 / 199 | 458 / 94 | 195 / 288 |
+| seed 42 vs 2-epoch control | 17 / 7 (p=0.06) | 25 / 60 (p<1e-3) | 332 / 115 (p<1e-24) | 148 / 163 (n.s.) |
+| GRPO seen keys vs SFT full | 6 / 4 | 6 / 4 | 64 / 6 (p<1e-12) | 52 / 17 (p<1e-4) |
+
+A is n.s. everywhere; other cells p<1e-4 unless noted.
+
+18. **The C advantage of GRPO over the lr-matched SFT control holds across seeds and on test**: +15.5
+    points, with a seed spread of about 2 points. It is not explained by update count: with the same
+    number of updates, SFT reaches 74.5%, still 8 points below GRPO.
+19. **GRPO costs more on unseen wordings.** B drops 3–7 points depending on the seed (SFT control:
+    under 1 point). On D, GRPO is 3.4 points below the 1-epoch control and equal to the 2-epoch control.
+    More SFT on the RL prompts also slowly trades D for C (2 epochs vs 1 epoch, seed 42: C +6, D −4).
+20. **The small seen-key GRPO gain (finding 9) is real**: on test it is C +2.3, D +1.3, with A/B unchanged.
+21. Validation and test numbers agree within 2 points for every model, so the validation-based findings
+    above carry over.
 
 ## Qwen2.5-0.5B-Instruct on Hard v2
 
@@ -294,7 +330,10 @@ system prompt), and the target JSON ends with `<|im_end|>`. LoRA r=8/alpha 16/dr
 
 - Adopt v2 (or a variant) as the team's Hard definition; C/D give RL methods measurable headroom on top of
   full SFT, which v1 and Medium do not.
-- Match update budgets (e.g. SFT 2 epochs at lr 2e-5), then rerun with seeds 43/44.
+- Done 2026-11-24: seeds 43/44, budget-matched control, test-split evaluation (see "Seeds 43/44,
+  budget-matched control, and test split").
+- DPO on the same random-key rows, to complete SFT / DPO / GRPO on the setting where RL helps.
+- A small lr sweep for GRPO (e.g. 5e-5, 1e-4): the SFT control shows lr matters a lot (2e-4 vs 2e-5).
 - Qwen: GRPO from the Qwen SFT pilot (needs `grpo_utils.completion_token_logps` generalized beyond GPT-2), and
   evaluate final models on the test split.
 - Mix random-key prompts with both seen and unseen-style wordings to avoid the B/D forgetting.
