@@ -89,6 +89,28 @@ V2_UNSEEN_TEMPLATES = (
     'Give your answer as strict JSON. Nest two string fields inside "{outer}": "{ck}" (the category) '
     'and "{ik}" (the intent).',
 )
+# Training-only wordings for RL/SFT-control prompts (`templates="mixed"`). Never used in evaluation and
+# written to avoid the phrasing of V2_UNSEEN_TEMPLATES, so B/D still measure transfer to new wordings.
+V2_RL_TEMPLATES = (
+    # category first
+    'Reply with a single JSON object. Its one top-level key is "{outer}"; under it, put the category in '
+    '"{ck}" and the intent in "{ik}".',
+    # intent first
+    'Answer in JSON. Use exactly one outer key, "{outer}". Its value holds two entries: the intent as '
+    '"{ik}" and the category as "{ck}".',
+    # category first
+    'Write the result as a JSON object keyed by "{outer}". The inner object has the category at "{ck}" '
+    'and the intent at "{ik}", and no other entries.',
+    # intent first
+    'Produce only JSON: an object containing "{outer}", which itself contains "{ik}" for the intent and '
+    '"{ck}" for the category.',
+    # category first
+    'The output is one JSON object. Top level: "{outer}". Second level: "{ck}" = the category, '
+    '"{ik}" = the intent.',
+    # intent first
+    'Use this JSON layout and no other text: the key "{outer}" wraps an object; store the intent under '
+    '"{ik}" and the category under "{ck}".',
+)
 # Evaluation conditions for v2: (key pool, template pool).
 V2_EVAL_SETS = {
     "A_seenkeys_seentpl": ("seen", False),
@@ -102,7 +124,7 @@ def protocol_version(version):
     return HARD_V2_PROTOCOL_VERSION if version == "v2" else HARD_PROTOCOL_VERSION
 
 
-def assign_spec(source_id, seed=42, unseen=False, version="v1", keys="seen"):
+def assign_spec(source_id, seed=42, unseen=False, version="v1", keys="seen", templates="seen"):
     """Deterministic structure + template choice per source message."""
     if version == "v1":
         rng = random.Random(f"hard-{seed}-{source_id}")
@@ -126,6 +148,12 @@ def assign_spec(source_id, seed=42, unseen=False, version="v1", keys="seen"):
     seen_index = rng.randrange(len(V2_SEEN_TEMPLATES))
     unseen_index = rng.randrange(len(V2_UNSEEN_TEMPLATES))
     spec["template"] = f"unseen{unseen_index}" if unseen else f"seen{seen_index}"
+    if templates == "mixed" and not unseen:
+        # Separate stream, so key names match the templates="seen" spec of the same message.
+        pick = random.Random(f"hardv2-tpl-{seed}-{source_id}").randrange(
+            len(V2_SEEN_TEMPLATES) + len(V2_RL_TEMPLATES))
+        n_seen = len(V2_SEEN_TEMPLATES)
+        spec["template"] = f"seen{pick}" if pick < n_seen else f"rl{pick - n_seen}"
     spec["version"] = "v2"
     spec["keys"] = keys
     return spec
@@ -134,7 +162,7 @@ def assign_spec(source_id, seed=42, unseen=False, version="v1", keys="seen"):
 def template_text(spec):
     kind, index = spec["template"][:-1], int(spec["template"][-1])
     if spec.get("version") == "v2":
-        templates = V2_UNSEEN_TEMPLATES if kind == "unseen" else V2_SEEN_TEMPLATES
+        templates = {"unseen": V2_UNSEEN_TEMPLATES, "rl": V2_RL_TEMPLATES}.get(kind, V2_SEEN_TEMPLATES)
     else:
         templates = UNSEEN_TEMPLATES if kind == "unseen" else SEEN_TEMPLATES
     return templates[index].format(**spec)
@@ -157,8 +185,8 @@ def hard_target_json(category, intent, spec):
 
 
 def make_hard_example(source_id, group_id, instruction, category, intent, taxonomy, seed=42, unseen=False,
-                      version="v1", keys="seen"):
-    spec = assign_spec(source_id, seed=seed, unseen=unseen, version=version, keys=keys)
+                      version="v1", keys="seen", templates="seen"):
+    spec = assign_spec(source_id, seed=seed, unseen=unseen, version=version, keys=keys, templates=templates)
     return {
         "source_id": source_id,
         "group_id": group_id,
@@ -170,10 +198,10 @@ def make_hard_example(source_id, group_id, instruction, category, intent, taxono
     }
 
 
-def hard_examples_from_rows(rows, taxonomy, seed=42, unseen=False, version="v1", keys="seen"):
+def hard_examples_from_rows(rows, taxonomy, seed=42, unseen=False, version="v1", keys="seen", templates="seen"):
     return [
         make_hard_example(r["source_id"], r["group_id"], r["instruction"], r["category"], r["intent"],
-                          taxonomy, seed=seed, unseen=unseen, version=version, keys=keys)
+                          taxonomy, seed=seed, unseen=unseen, version=version, keys=keys, templates=templates)
         for r in rows
     ]
 

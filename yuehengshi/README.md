@@ -63,6 +63,7 @@ new tokens. All numbers below are validation numbers from one training seed unle
 | `train_sft_hard.py` | LoRA SFT on Hard (`--version v1/v2`, `--mode sanity/pilot/full`, optional `--train-split rl --train-keys random --init-adapter` control); evaluates all eval sets |
 | `grpo_utils.py` | GRPO: grouped sampling, group-normalized advantages, policy-gradient + KL step |
 | `train_dpo_hard.py` | DPO on Hard: samples 8 completions per RL prompt from the SFT adapter, builds pairs, trains with `utils/dpo_utils.train_dpo` (memory-light log-probs) |
+| `Colab_Qwen_Hard.ipynb` | Colab (free T4 is enough): Qwen2.5-0.5B SFT pilot, GRPO, SFT control, DPO+NLL and test eval on Hard v2, outputs on Drive |
 | `train_grpo_hard.py` | GRPO on Hard (`--version v1/v2`, `--rl-keys seen/random`), starting from a Hard SFT adapter |
 | `models.py` | Model registry: GPT-2 (raw prompt) and Qwen2.5-0.5B-Instruct (chat template, LoRA on all projections) |
 | `eval_zero_shot_hard.py` | Zero-shot evaluation of a base model on all Hard eval sets |

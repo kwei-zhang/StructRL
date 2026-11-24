@@ -20,9 +20,10 @@ import torch
 
 import utils.sft_utils as sft
 from yuehengshi.grpo_utils import group_advantages, grpo_step, rollout
+from yuehengshi import models
 from yuehengshi.hard_task import eval_sets, hard_examples_from_rows, protocol_version, score_hard_output
 from utils.sft_utils import (
-    generate_and_score, load_saved_lora_model, load_tokenizer, prepare_or_load_splits,
+    generate_and_score, prepare_or_load_splits,
     resolve_device, select_stratified_subset, set_seed, write_json,
 )
 
@@ -33,9 +34,12 @@ DEFAULT_SFT = ROOT / "yuehengshi" / "outputs" / "gpt2_sft_hard_pilot" / "best_ad
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--model", choices=tuple(models.MODELS), default="gpt2")
     p.add_argument("--version", choices=("v1", "v2"), default="v1")
     p.add_argument("--rl-keys", choices=("seen", "random"), default="seen",
                    help="v2 only: key names used in RL prompts (random = fresh names from RANDOM_KEY_POOL)")
+    p.add_argument("--rl-templates", choices=("seen", "mixed"), default="seen",
+                   help="v2 only: mixed = seen wordings plus training-only V2_RL_TEMPLATES (never evaluated)")
     p.add_argument("--run-name", default=None, help="output folder name under yuehengshi/outputs")
     p.add_argument("--sft-adapter", type=Path, default=DEFAULT_SFT)
     p.add_argument("--num-prompts", type=int, default=512)
@@ -75,13 +79,16 @@ def main():
     taxonomy = bundle["taxonomy"]
     rl_rows = select_stratified_subset(bundle["partitions"]["rl"], args.num_prompts, seed=args.seed)
     rl_examples = hard_examples_from_rows(rl_rows, taxonomy, seed=args.seed, version=args.version,
-                                          keys=args.rl_keys)
+                                          keys=args.rl_keys, templates=args.rl_templates)
     sets = eval_sets(bundle["val_samples"], taxonomy, seed=args.seed, version=args.version)
     val_subset = next(iter(sets.values()))[: args.val_subset_size]
 
-    tokenizer = load_tokenizer()
-    policy = load_saved_lora_model(args.sft_adapter, device=device, is_trainable=True)
-    reference = load_saved_lora_model(args.sft_adapter, device=device)
+    tokenizer = models.load_tokenizer(args.model)
+    models.apply_prompt_format(args.model, tokenizer, rl_examples)  # chat template for Qwen; no-op for GPT-2
+    for samples in sets.values():
+        models.apply_prompt_format(args.model, tokenizer, samples)
+    policy = models.load_lora(args.model, args.sft_adapter, device, is_trainable=True)
+    reference = models.load_lora(args.model, args.sft_adapter, device)
     for param in reference.parameters():
         param.requires_grad_(False)
     policy.eval()  # dropout off; LoRA weights still receive gradients
@@ -137,7 +144,7 @@ def main():
     results = {}
     if not args.skip_full_eval:
         del reference
-        final = load_saved_lora_model(adapter_dir, device=device)
+        final = models.load_lora(args.model, adapter_dir, device)
         for name, samples in sets.items():
             print(f"\nEvaluating GRPO adapter on {name} ({len(samples)})...", flush=True)
             metrics, _ = generate_and_score(final, tokenizer, samples, taxonomy, device, batch_size=32,
