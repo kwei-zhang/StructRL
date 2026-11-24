@@ -4,7 +4,7 @@ Personal workspace for experiments that are not yet part of the shared pipeline.
 shared code in `utils/` (data splits, prompts, scorer, LoRA, training loop, greedy evaluation) without
 modifying it. Training outputs go to `yuehengshi/outputs/` (gitignored).
 
-Last updated: 2026-11-24. Machine: MacBook Pro M1 Pro, 16 GB, MPS. All runs use data seed 42, the fixed
+Last updated: 2026-11-24 (evening). Machine: MacBook Pro M1 Pro, 16 GB, MPS. All runs use data seed 42, the fixed
 2,687-message validation set (and the 2,580-message test split where stated), and greedy decoding with 64
 new tokens. All numbers below are validation numbers from one training seed unless stated otherwise.
 
@@ -20,6 +20,7 @@ new tokens. All numbers below are validation numbers from one training seed unle
 4. GRPO with **random key names** in RL prompts, against an SFT control on the same rows and keys
    (lr 2e-4 and lr 2e-5).
 5. Second model: Qwen2.5-0.5B-Instruct zero-shot and SFT pilot on Hard v2.
+6. GRPO lr sweep (5e-5, 1e-4) and DPO on the same random-key rows (2026-11-24).
 
 **Results that are solid** (differences of tens of points on 2,687 examples, paired tests)
 
@@ -33,11 +34,15 @@ new tokens. All numbers below are validation numbers from one training seed unle
 | GRPO vs SFT on the same random-key data, at matched lr 2e-5 (3 training seeds, **test split**) | C: GRPO 80.8% ± 2.1 vs SFT 65.3% ± 2.6 (+15.5, every seed p<1e-50); B: −4.6; D: −3.4 |
 | The C gain is not just more updates | Budget-matched SFT (2 epochs, 484 updates): C 74.5% vs GRPO 82.9% (332 / 115 fixed / regressed); D tie (46.6 vs 46.0, n.s.) |
 | Validation and test agree | Every GPT-2 Hard v2 model is within 2 points between val and test on every set |
+| **GRPO at lr 5e-5 is the best model on every set** (one seed, test) | A/B/C/D 99.5 / 99.5 / 99.4 / 69.3. Vs the best SFT (lr 2e-4): B +11.8 (311 / 7), D +11.2 (383 / 92), A and C equal |
+| DPO with gold targets as "chosen" collapses | A 2.8%, mostly invalid JSON (repeated key tokens) |
 
 **Results that are not solid yet**
 
-- Which method is better overall depends on the set and the lr: SFT at lr 2e-4 on random keys reaches C 99.3% and
-  D 58.1% (test), far above GRPO, but loses 11 points on B. No lr sweep for GRPO was run.
+- GRPO lr 5e-5 is one training seed; seeds 43/44 are needed before reporting it as the headline result.
+  SFT was tried at lr 2e-5 and 2e-4 only, so an SFT control at lr 5e-5 is still missing.
+- DPO with on-policy pairs only (607 pairs) is one seed; its D score (56.8% test) is above the lr 2e-5
+  methods but below GRPO lr 5e-5 and SFT lr 2e-4.
 - Qwen vs GPT-2 differs in size, pretraining, instruction tuning and tokenizer, so the gap cannot be
   attributed to model size alone. Qwen numbers are one seed, validation only.
 
@@ -45,10 +50,10 @@ new tokens. All numbers below are validation numbers from one training seed unle
 
 1. Adopt Hard v2 (or a variant) as the shared Hard definition? Held-out names `kind`/`type` are ambiguous
    (Qwen swaps values for them); changing the pool would invalidate current C/D numbers.
-2. DPO on random keys (with Kaiwei's DPO code) would complete the SFT / DPO / GRPO comparison on the one
-   setting where RL helps. How should the preference pairs be built?
-3. Second model: Gemma 4 E4B (team plan, Colab) or Qwen2.5-0.5B (runs locally)? Qwen GRPO is not planned
-   unless Qwen is used in the report; expected headroom is 1–3 points.
+2. DPO pairs: on-policy pairs work but cover only 16% of prompts; gold-as-chosen pairs collapse the model
+   without an extra NLL term. Is DPO + NLL on the chosen answer (RPO-style) acceptable as "DPO" for the report?
+3. Second model: Gemma 4 E4B saturates Medium after SFT (99.89%), and Qwen nearly saturates Hard v2 after
+   a small SFT. Would running Gemma 4 E2B on Hard v2 (Colab) give the second model RL headroom (D set)?
 
 ## Files
 
@@ -57,6 +62,7 @@ new tokens. All numbers below are validation numbers from one training seed unle
 | `hard_task.py` | Hard difficulty: per-example structure spec, prompt builder, target JSON, scorer |
 | `train_sft_hard.py` | LoRA SFT on Hard (`--version v1/v2`, `--mode sanity/pilot/full`, optional `--train-split rl --train-keys random --init-adapter` control); evaluates all eval sets |
 | `grpo_utils.py` | GRPO: grouped sampling, group-normalized advantages, policy-gradient + KL step |
+| `train_dpo_hard.py` | DPO on Hard: samples 8 completions per RL prompt from the SFT adapter, builds pairs, trains with `utils/dpo_utils.train_dpo` (memory-light log-probs) |
 | `train_grpo_hard.py` | GRPO on Hard (`--version v1/v2`, `--rl-keys seen/random`), starting from a Hard SFT adapter |
 | `models.py` | Model registry: GPT-2 (raw prompt) and Qwen2.5-0.5B-Instruct (chat template, LoRA on all projections) |
 | `eval_zero_shot_hard.py` | Zero-shot evaluation of a base model on all Hard eval sets |
@@ -75,6 +81,11 @@ Run from the repository root:
 # Random-key GRPO (data seed fixed at 42; --train-seed changes sampling/shuffling only)
 .venv/bin/python yuehengshi/train_grpo_hard.py --version v2 --rl-keys random --sft-adapter yuehengshi/outputs/gpt2_sft_hardv2_full/best_adapter \
     --num-prompts 3871 --eval-every 48 --micro-batch 8 --train-seed 43 --run-name gpt2_grpo_hardv2_randomkeys_s43
+.venv/bin/python yuehengshi/train_grpo_hard.py --version v2 --rl-keys random --sft-adapter yuehengshi/outputs/gpt2_sft_hardv2_full/best_adapter \
+    --num-prompts 3871 --eval-every 48 --micro-batch 8 --lr 5e-5 --run-name gpt2_grpo_hardv2_randomkeys_lr5e-5
+# DPO on random keys: sample pairs and train (pairs saved to OUT/training_pairs.jsonl; --pairs-file reuses them).
+# Sampling and training in one process can run out of MPS memory; if so, rerun with --pairs-file.
+.venv/bin/python yuehengshi/train_dpo_hard.py --sft-adapter yuehengshi/outputs/gpt2_sft_hardv2_full/best_adapter
 .venv/bin/python yuehengshi/eval_test_hard.py yuehengshi/outputs/gpt2_sft_hardv2_full
 .venv/bin/python yuehengshi/eval_test_medium.py train/sft/GPT2/outputs/gpt2_sft_medium_full/best_adapter yuehengshi/outputs/test_medium_full
 ```
@@ -294,6 +305,56 @@ A is n.s. everywhere; other cells p<1e-4 unless noted.
 21. Validation and test numbers agree within 2 points for every model, so the validation-based findings
     above carry over.
 
+### GRPO lr sweep and DPO on random keys (2026-11-24, one training seed)
+
+All runs start from SFT full and use the same 3,871 RL-split rows with the same random keys.
+
+- **GRPO lr 5e-5 and 1e-4:** otherwise identical to the lr 2e-5 runs (483 steps). At lr 5e-5, sample
+  all-correct on RL prompts reached 100% by the end (no groups with signal left).
+- **DPO (`train_dpo_hard.py`):** 8 samples per prompt from SFT full (temperature 1.0, as in GRPO). Sample
+  all-correct was 8.8%. One pair per prompt: best vs worst sample when rewards differ; gold target vs worst
+  sample when no sample is fully correct; skipped when all 8 are correct. 3,775 pairs (3,168 gold vs worst,
+  607 best vs worst, 96 skipped). Kaiwei's settings: beta 0.1, lr 2e-5, 1 epoch, no NLL term.
+  - **DPO, all pairs:** batch 4 (944 updates; batch 8 ran out of memory).
+  - **DPO, on-policy pairs only:** the 607 best-vs-worst pairs, batch 8 (76 updates). No gold targets used.
+
+Test split, all-correct (validation in parentheses):
+
+| Run | A | B | C | D |
+|---|---|---|---|---|
+| SFT full (start) | 99.5 | 99.4 | 47.4 | 37.1 |
+| SFT control, lr 2e-4 | 99.3 | 87.7 | 99.3 | 58.1 |
+| SFT control, lr 2e-5 (3 seeds) | 99.3 | 99.1 | 65.3 | 49.4 |
+| GRPO, lr 2e-5 (3 seeds) | 99.5 | 94.5 | 80.8 | 46.1 |
+| **GRPO, lr 5e-5** | **99.5** (98.7) | **99.5** (98.5) | **99.4** (98.7) | **69.3** (70.4) |
+| GRPO, lr 1e-4 | 99.5 (98.5) | 96.6 (95.6) | 99.3 (98.5) | 51.6 (52.7) |
+| DPO, on-policy pairs only | 98.4 (97.4) | 99.1 (98.5) | 62.3 (59.2) | 56.8 (55.4) |
+| DPO, all pairs (gold fallback) | 2.8 (2.6) | 0.5 (0.7) | 12.0 (11.8) | 6.3 (6.2) |
+
+Paired on test (fixed / regressed):
+
+| Comparison | A | B | C | D |
+|---|---|---|---|---|
+| GRPO lr 5e-5 vs SFT control lr 2e-4 | 12 / 7 (n.s.) | 311 / 7 | 12 / 8 (n.s.) | 383 / 92 |
+| DPO on-policy vs SFT control lr 2e-5 (seed 42) | 2 / 27 | 15 / 10 (n.s.) | 195 / 347 | 363 / 214 |
+| DPO on-policy vs GRPO lr 2e-5 (seed 42) | 4 / 30 | 86 / 11 | 186 / 717 | 600 / 321 |
+
+Non-n.s. cells have p<1e-5.
+
+22. **The learning rate decided the GRPO vs SFT comparison.** At lr 5e-5, GRPO matches the best SFT control
+    on A and C (99%+) and beats it by 11–12 points on B and D. The earlier "GRPO transfers worse to new
+    wordings" (finding 19) was an lr 2e-5 effect. lr 1e-4 is too high: C stays at 99%, but B and D drop.
+23. **D is now the remaining gap.** Held-out names with unseen wordings top out at 69% (GRPO lr 5e-5); the RL
+    prompts only use seen wordings.
+24. **DPO with gold targets as "chosen" collapses.** Train loss went to 0.009 and 99.8% of pairs got a positive
+    margin, but generation degenerated into repeated key tokens (`{"ticket": {"actionchanaction...`),
+    76% invalid JSON on A. Likely cause: the gold answers are far from what the model samples, so the loss can be lowered
+    by pushing the rejected answers down without keeping the chosen ones likely. Plain DPO needs an NLL
+    term on the chosen answer, a higher beta, or on-policy pairs.
+25. **On-policy DPO is stable but weaker than GRPO on C.** With 607 pairs and 76 updates it beats the
+    lr 2e-5 GRPO and SFT on D (56.8%), but trails them on C and loses 1 point on A. It uses only the 16% of
+    prompts where samples disagree.
+
 ## Qwen2.5-0.5B-Instruct on Hard v2
 
 Second model, run locally: `Qwen/Qwen2.5-0.5B-Instruct` (494M, revision `7ae55760`), the fallback model in
@@ -332,8 +393,11 @@ system prompt), and the target JSON ends with `<|im_end|>`. LoRA r=8/alpha 16/dr
   full SFT, which v1 and Medium do not.
 - Done 2026-11-24: seeds 43/44, budget-matched control, test-split evaluation (see "Seeds 43/44,
   budget-matched control, and test split").
-- DPO on the same random-key rows, to complete SFT / DPO / GRPO on the setting where RL helps.
-- A small lr sweep for GRPO (e.g. 5e-5, 1e-4): the SFT control shows lr matters a lot (2e-4 vs 2e-5).
+- Done 2026-11-24: GRPO lr sweep and DPO (see "GRPO lr sweep and DPO on random keys").
+- Seeds 43/44 for GRPO lr 5e-5, and an SFT control at lr 5e-5, before reporting GRPO lr 5e-5 as the
+  headline result.
+- DPO with an NLL term on the chosen answer (or beta 0.5) on all 3,775 pairs, so DPO uses as much data as
+  GRPO and SFT.
 - Qwen: GRPO from the Qwen SFT pilot (needs `grpo_utils.completion_token_logps` generalized beyond GPT-2), and
   evaluate final models on the test split.
 - Mix random-key prompts with both seen and unseen-style wordings to avoid the B/D forgetting.
