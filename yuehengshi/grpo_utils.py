@@ -1,4 +1,4 @@
-"""Group Relative Policy Optimization (GRPO) for a LoRA GPT-2 policy with a rule-based reward.
+"""Group Relative Policy Optimization (GRPO) for a LoRA causal-LM policy (GPT-2 or Qwen) with a rule-based reward.
 
 One rollout batch = B prompts x G sampled completions. Each completion's advantage is its reward
 minus the group mean, divided by the group std. We take a single gradient step per rollout batch,
@@ -56,11 +56,12 @@ def completion_token_logps(model, prompt_ids, prompt_mask, completion_ids, compl
     # Left-padded prompts: positions must start at 0 on the first real token, as in generate().
     position_ids = (attention.cumsum(dim=1) - 1).clamp(min=0)
     lm = model.get_base_model() if hasattr(model, "get_base_model") else model
-    hidden = lm.transformer(input_ids=input_ids, attention_mask=attention,
-                            position_ids=position_ids, use_cache=False).last_hidden_state
+    # base_model is the decoder stack (GPT-2: .transformer, Qwen: .model); the head is applied separately.
+    hidden = lm.base_model(input_ids=input_ids, attention_mask=attention,
+                           position_ids=position_ids, use_cache=False).last_hidden_state
     start = prompt_ids.shape[1]
     length = completion_ids.shape[1]
-    logits = lm.lm_head(hidden[:, start - 1: start - 1 + length]).float()
+    logits = lm.get_output_embeddings()(hidden[:, start - 1: start - 1 + length]).float()
     return torch.log_softmax(logits, dim=-1).gather(-1, completion_ids.unsqueeze(-1)).squeeze(-1)
 
 

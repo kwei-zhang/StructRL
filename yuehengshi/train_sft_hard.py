@@ -55,6 +55,8 @@ def parse_args():
     parser.add_argument("--train-split", choices=("sft", "rl"), default="sft",
                         help="rl = continued-SFT control on the same RL-split rows GRPO uses")
     parser.add_argument("--train-keys", choices=("seen", "random"), default="seen", help="v2 only")
+    parser.add_argument("--train-templates", choices=("seen", "mixed"), default="seen",
+                   help="v2 only: mixed = seen wordings plus training-only V2_RL_TEMPLATES (never evaluated)")
     parser.add_argument("--init-adapter", type=Path, default=None,
                         help="continue training this LoRA adapter instead of a fresh one")
     parser.add_argument("--output-dir", type=Path, default=None)
@@ -86,7 +88,7 @@ def main():
         size = config.sanity_size if args.mode == "sanity" else config.pilot_size
         train_rows = select_stratified_subset(pool, size, seed=DATA_SEED)
     train_examples = hard_examples_from_rows(train_rows, taxonomy, seed=DATA_SEED, version=args.version,
-                                             keys=args.train_keys)
+                                             keys=args.train_keys, templates=args.train_templates)
     sets = eval_sets(bundle["val_samples"], taxonomy, seed=DATA_SEED, version=args.version)
     first_set = next(iter(sets.values()))  # in-distribution set: used for checkpoint selection
     val_subset = first_set[: config.val_subset_size]

@@ -9,6 +9,9 @@
    - all samples fully correct: no pair (nothing to prefer).
 3. Train with the shared DPO loss and loop (`utils/dpo_utils.train_dpo`), policy and frozen reference
    both initialised from the SFT adapter; evaluate on all eval sets like the GRPO script.
+   With `--nll-alpha A > 0`, the loss adds A x the per-token NLL of the chosen answer (RPO-style), using
+   the same loss, reference caching and batching as `train_dpo` (`train_dpo_nll` below). Plain DPO on
+   gold-as-chosen pairs collapses (README finding 24); the NLL term keeps the chosen answers likely.
 
 Pairs are saved to OUT/training_pairs.jsonl; pass `--pairs-file` to reuse them and skip sampling.
 """
@@ -31,11 +34,12 @@ import torch.nn.functional as F
 
 import utils.dpo_utils as dpo
 import utils.sft_utils as sft
-from utils.dpo_utils import save_pairs_jsonl, train_dpo
+from utils.dpo_utils import dpo_loss, preference_batch, save_pairs_jsonl, train_dpo
 from yuehengshi.grpo_utils import rollout
+from yuehengshi import models
 from yuehengshi.hard_task import eval_sets, hard_examples_from_rows, protocol_version, score_hard_output
 from utils.sft_utils import (
-    generate_and_score, load_saved_lora_model, load_tokenizer, prepare_or_load_splits,
+    generate_and_score, prepare_or_load_splits,
     resolve_device, select_stratified_subset, set_seed, write_json,
 )
 
@@ -49,24 +53,73 @@ def completion_logps_lowmem(model, batch):
     in 8 GB of MPS memory at 8 pairs per step.
     """
     lm = model.get_base_model() if hasattr(model, "get_base_model") else model
-    hidden = lm.transformer(input_ids=batch["input_ids"], attention_mask=batch["attention_mask"],
-                            use_cache=False).last_hidden_state
+    hidden = lm.base_model(input_ids=batch["input_ids"], attention_mask=batch["attention_mask"],
+                           use_cache=False).last_hidden_state
     labels = batch["labels"][:, 1:]
     mask = labels.ne(-100)
-    logits = lm.lm_head(hidden[:, :-1][mask]).float()
+    logits = lm.get_output_embeddings()(hidden[:, :-1][mask]).float()
     logps = -F.cross_entropy(logits, labels[mask], reduction="none")
     return logps.new_zeros(labels.shape).masked_scatter(mask, logps).sum(dim=1)
 
 
 dpo.completion_logps = completion_logps_lowmem  # train_dpo looks the function up at call time
 
+
+def train_dpo_nll(policy, reference, tokenizer, pairs, *, beta, nll_alpha, learning_rate, epochs, batch_size,
+                  seed):
+    """train_dpo plus nll_alpha x mean per-token NLL of the chosen completions."""
+    parameters = [p for p in policy.parameters() if p.requires_grad]
+    policy.eval()
+    reference.eval()
+    optimizer = torch.optim.AdamW(parameters, lr=learning_rate, weight_decay=0.0)
+    generator = torch.Generator().manual_seed(seed)
+    device = policy.device
+    start = time.perf_counter()
+    with torch.no_grad():
+        ref = []
+        for offset in range(0, len(pairs), batch_size):
+            batch = preference_batch(pairs[offset:offset + batch_size], tokenizer, device)
+            chosen, rejected = completion_logps_lowmem(reference, batch).chunk(2)
+            ref.append(torch.stack((chosen, rejected), dim=1).cpu())
+        ref = torch.cat(ref)
+    history = []
+    for epoch in range(epochs):
+        order = torch.randperm(len(pairs), generator=generator)
+        totals = {"dpo": 0.0, "nll": 0.0}
+        for indices in order.split(batch_size):
+            batch = preference_batch([pairs[i] for i in indices.tolist()], tokenizer, device)
+            logps = completion_logps_lowmem(policy, batch)
+            losses, _ = dpo_loss(logps, ref[indices].T.reshape(-1).to(device), beta)
+            n = len(indices)
+            chosen_tokens = batch["labels"][:n, 1:].ne(-100).sum(dim=1).clamp(min=1)
+            nll = (-logps[:n] / chosen_tokens).mean()
+            loss = losses.mean() + nll_alpha * nll
+            if not torch.isfinite(loss):
+                raise FloatingPointError("Non-finite DPO+NLL loss")
+            optimizer.zero_grad(set_to_none=True)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(parameters, max_norm=1.0, error_if_nonfinite=True)
+            optimizer.step()
+            totals["dpo"] += losses.detach().sum().item()
+            totals["nll"] += nll.item() * n
+            if device.type == "mps":
+                torch.mps.empty_cache()
+        history.append({"epoch": epoch + 1, "mean_dpo_loss": totals["dpo"] / len(pairs),
+                        "mean_chosen_nll_per_token": totals["nll"] / len(pairs)})
+        print("epoch", history[-1], flush=True)
+    return {"history": history, "optimizer_steps": epochs * ((len(pairs) + batch_size - 1) // batch_size),
+            "nll_alpha": nll_alpha, "training_seconds": time.perf_counter() - start}
+
 DEFAULT_SFT = ROOT / "yuehengshi" / "outputs" / "gpt2_sft_hardv2_full" / "best_adapter"
 
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--model", choices=tuple(models.MODELS), default="gpt2")
     p.add_argument("--version", choices=("v1", "v2"), default="v2")
     p.add_argument("--rl-keys", choices=("seen", "random"), default="random")
+    p.add_argument("--rl-templates", choices=("seen", "mixed"), default="seen",
+                   help="v2 only: mixed = seen wordings plus training-only V2_RL_TEMPLATES (never evaluated)")
     p.add_argument("--run-name", default="gpt2_dpo_hardv2_randomkeys")
     p.add_argument("--sft-adapter", type=Path, default=DEFAULT_SFT)
     p.add_argument("--num-prompts", type=int, default=3871)
@@ -78,6 +131,7 @@ def parse_args():
     p.add_argument("--pairs-file", type=Path, default=None, help="reuse saved pairs; skip sampling")
     p.add_argument("--lr", type=float, default=2e-5)
     p.add_argument("--beta", type=float, default=0.1)
+    p.add_argument("--nll-alpha", type=float, default=0.0, help=">0 adds alpha x chosen per-token NLL (RPO-style)")
     p.add_argument("--epochs", type=int, default=1)
     p.add_argument("--batch-size", type=int, default=4, help="pairs per optimizer step (8 runs out of MPS memory on 3.8k pairs)")
     p.add_argument("--skip-full-eval", action="store_true")
@@ -143,15 +197,18 @@ def main():
     taxonomy = bundle["taxonomy"]
     rl_rows = select_stratified_subset(bundle["partitions"]["rl"], args.num_prompts, seed=args.seed)
     rl_examples = hard_examples_from_rows(rl_rows, taxonomy, seed=args.seed, version=args.version,
-                                          keys=args.rl_keys)
+                                          keys=args.rl_keys, templates=args.rl_templates)
     sets = eval_sets(bundle["val_samples"], taxonomy, seed=args.seed, version=args.version)
-    tokenizer = load_tokenizer()
+    tokenizer = models.load_tokenizer(args.model)
+    models.apply_prompt_format(args.model, tokenizer, rl_examples)  # chat template for Qwen; no-op for GPT-2
+    for samples in sets.values():
+        models.apply_prompt_format(args.model, tokenizer, samples)
 
     if args.pairs_file:
         pairs = [json.loads(line) for line in args.pairs_file.read_text(encoding="utf-8").splitlines() if line]
         sampling = {"pairs_file": str(args.pairs_file), "pairs": len(pairs)}
     else:
-        sampler = load_saved_lora_model(args.sft_adapter, device=device)
+        sampler = models.load_lora(args.model, args.sft_adapter, device)
         sampler.eval()
         print(f"Sampling | prompts={len(rl_examples)} G={args.group_size} T={args.temperature}", flush=True)
         pairs, sampling = build_pairs(sampler, tokenizer, rl_examples, taxonomy, args, device)
@@ -162,15 +219,20 @@ def main():
     print("pairs", json.dumps(sampling), flush=True)
 
     tokenizer.padding_side = "right"
-    policy = load_saved_lora_model(args.sft_adapter, device=device, is_trainable=True)
-    reference = load_saved_lora_model(args.sft_adapter, device=device)
+    policy = models.load_lora(args.model, args.sft_adapter, device, is_trainable=True)
+    reference = models.load_lora(args.model, args.sft_adapter, device)
     for param in reference.parameters():
         param.requires_grad_(False)
-    print(f"DPO | pairs={len(pairs)} | lr={args.lr} beta={args.beta} epochs={args.epochs} "
-          f"batch={args.batch_size}", flush=True)
-    training = train_dpo(policy, reference, tokenizer, pairs, beta=args.beta, learning_rate=args.lr,
-                         epochs=args.epochs, batch_size=args.batch_size,
-                         seed=args.seed if args.train_seed is None else args.train_seed)
+    print(f"DPO | pairs={len(pairs)} | lr={args.lr} beta={args.beta} nll_alpha={args.nll_alpha} "
+          f"epochs={args.epochs} batch={args.batch_size}", flush=True)
+    train_seed = args.seed if args.train_seed is None else args.train_seed
+    if args.nll_alpha > 0:
+        training = train_dpo_nll(policy, reference, tokenizer, pairs, beta=args.beta, nll_alpha=args.nll_alpha,
+                                 learning_rate=args.lr, epochs=args.epochs, batch_size=args.batch_size,
+                                 seed=train_seed)
+    else:
+        training = train_dpo(policy, reference, tokenizer, pairs, beta=args.beta, learning_rate=args.lr,
+                             epochs=args.epochs, batch_size=args.batch_size, seed=train_seed)
     print("training", json.dumps(training), flush=True)
 
     adapter_dir = out / "adapter"
@@ -182,7 +244,7 @@ def main():
 
     results = {}
     if not args.skip_full_eval:
-        final = load_saved_lora_model(adapter_dir, device=device)
+        final = models.load_lora(args.model, adapter_dir, device)
         for name, samples in sets.items():
             samples = samples[: args.eval_limit or None]
             print(f"\nEvaluating DPO adapter on {name} ({len(samples)})...", flush=True)
