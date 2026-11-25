@@ -6,8 +6,8 @@ messages and the label list differ. Resumes from predictions.jsonl in the output
 
 From the project root on a CUDA machine with bfloat16 support:
 
-    python -m evaluation.massive.run_massive_eval --model e4b --split dev
-    python -m evaluation.massive.run_massive_eval --model e4b --split dev \
+    python -m utils.massive_baseline --model e4b --split dev
+    python -m utils.massive_baseline --model e4b --split dev \
         --adapter-dir outputs/gemma4_e4b_sft_full_1ep/best_adapter --name sft_full_1ep
 """
 
@@ -18,8 +18,8 @@ from pathlib import Path
 from utils import gemma_baseline as hb
 from utils import massive_utils as mu
 
-ROOT = Path(__file__).resolve().parents[2]
-OUTPUT_ROOT = ROOT / "evaluation/massive/outputs"
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT_ROOT = ROOT / "baseline/Gemma4_MASSIVE/outputs"
 SAMPLE_ROOT = OUTPUT_ROOT / "samples"
 
 

@@ -86,4 +86,4 @@ The log, [EXPERIMENTS.md](EXPERIMENTS.md), lists all six pilots, at learning rat
 
 ### Gemma 4 on MASSIVE
 
-This stage is planned but the code is not written yet. DPO and GRPO (possibly PPO) will start from the Bitext SFT adapter and use the MASSIVE `preference` and `rl` pools, with an SFT control trained on the `sft` pool. New code goes in `dpo/Gemma4/`, `grpo/Gemma4/`, and `ppo/Gemma4/`, with shared parts in `utils/`. See [PLAN.md](../PLAN.md) and [evaluation/massive/README.md](../evaluation/massive/README.md).
+This stage is planned but the code is not written yet. DPO and GRPO (possibly PPO) will start from the Bitext SFT adapter and use the MASSIVE `preference` and `rl` pools, with an SFT control trained on the `sft` pool. New code goes in `dpo/Gemma4/`, `grpo/Gemma4/`, and `ppo/Gemma4/`, with shared parts in `utils/`. See [PLAN.md](../PLAN.md) and the MASSIVE section of [baseline/README.md](../baseline/README.md).

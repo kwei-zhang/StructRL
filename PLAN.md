@@ -66,7 +66,7 @@ Yueheng's Hard variant (per-example key names, with held-out and random key name
 
 ## 4. Stage B: MASSIVE en-US RL (in progress)
 
-Data ([evaluation/massive/README.md](evaluation/massive/README.md)):
+Data ([baseline/README.md](baseline/README.md#massive-en-us-gemma4_massive-colab)):
 
 - Labels: 18 scenarios (`category`) and 60 intents (`intent`).
 - `dev` (2,033 rows) is for model selection.

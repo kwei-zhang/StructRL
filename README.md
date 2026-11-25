@@ -13,10 +13,9 @@ The design, the reward, and the to-do list are in [PLAN.md](PLAN.md).
 
 | Path | Contents |
 | --- | --- |
-| `baseline/<Model>/` | Zero-shot baseline notebooks; see [baseline/README.md](baseline/README.md) |
+| `baseline/<Model>/` | Baseline notebooks: zero-shot on Bitext, and the MASSIVE starting points for DPO/GRPO (`Gemma4_MASSIVE/`). See [baseline/README.md](baseline/README.md) |
 | `train/<method>/<Model>/` | Training notebooks and entry points for each method (`sft`, `dpo`, `grpo`; `ppo` later); see [train/README.md](train/README.md) |
-| `evaluation/massive/` | MASSIVE evaluation; see [evaluation/massive/README.md](evaluation/massive/README.md) |
-| `utils/` | Shared code: prompts and strict scorer (`baseline_utils`), data splits (`data_utils`), GPT-2 SFT/DPO/GRPO (`sft_utils`, `dpo_utils`, `grpo_utils`), the Gemma 4 runner and SFT trainer (`gemma_baseline`, `gemma_sft`), and MASSIVE loading (`massive_utils`) |
+| `utils/` | Shared code: prompts and strict scorer (`baseline_utils`), data splits (`data_utils`), GPT-2 SFT/DPO/GRPO (`sft_utils`, `dpo_utils`, `grpo_utils`), the Gemma 4 runner and SFT trainer (`gemma_baseline`, `gemma_sft`), and MASSIVE loading and runner (`massive_utils`, `massive_baseline`) |
 | `data/splits/` | Tracked split manifests. Raw data is downloaded into the git-ignored `data/raw/` |
 | `yuehengshi/` | Yueheng's own work: a Hard task variant, Qwen2.5-0.5B, and random-key GRPO. See [yuehengshi/README.md](yuehengshi/README.md) |
 
@@ -45,7 +44,7 @@ In VS Code, select `.venv/bin/python` as the notebook kernel. GPT-2 weights come
 | Bitext SFT | GPT-2 | [train/sft/GPT2/run_sft.ipynb](train/sft/GPT2/run_sft.ipynb), or `.venv/bin/python -m train.sft.GPT2.train_sft --mode pilot` |
 | Bitext SFT | Gemma 4 E4B / E2B | [Colab_SFT_Gemma_E4B.ipynb](train/sft/Gemma4_E4B/Colab_SFT_Gemma_E4B.ipynb) / [Colab_SFT_Gemma_E2B.ipynb](train/sft/Gemma4_E2B/Colab_SFT_Gemma_E2B.ipynb), or `python -m utils.gemma_sft --model e2b --mode full --epochs 1` |
 | Bitext DPO / GRPO | GPT-2 | [train/dpo/GPT2/run_dpo.ipynb](train/dpo/GPT2/run_dpo.ipynb) / [train/grpo/GPT2/run_grpo.ipynb](train/grpo/GPT2/run_grpo.ipynb) |
-| MASSIVE evaluation | Gemma 4 E4B / E2B | [evaluation/massive/Colab_MASSIVE_Gemma.ipynb](evaluation/massive/Colab_MASSIVE_Gemma.ipynb), or `python -m evaluation.massive.run_massive_eval --model e4b --split dev` |
+| MASSIVE baseline (zero-shot and Bitext SFT adapter) | Gemma 4 E4B / E2B | [baseline/Gemma4_MASSIVE/Colab_MASSIVE_Gemma.ipynb](baseline/Gemma4_MASSIVE/Colab_MASSIVE_Gemma.ipynb), or `python -m utils.massive_baseline --model e4b --split dev` |
 | MASSIVE DPO / GRPO | Gemma 4 E4B / E2B | Not written yet |
 
 ## Results

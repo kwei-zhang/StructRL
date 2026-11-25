@@ -1,8 +1,12 @@
-# Zero-shot baselines on Bitext
+# Baselines
 
-Every baseline runs on the same fixed **2,687-message validation set**: 10% of Bitext, stratified by intent with seed 42. All 27 intents are covered. Every model gets the same prompt, which lists all allowed labels and their category mapping but never the answer. Decoding is greedy with at most 64 new tokens. Each full output is scored by `utils.baseline_utils.score_output`, with no JSON repair, no extraction of JSON fragments, and no constrained decoding.
+This folder holds two kinds of baseline: zero-shot runs on Bitext, and the MASSIVE starting points for the DPO and GRPO stage (zero-shot and the Bitext SFT adapter). Every run uses greedy decoding with at most 64 new tokens and the same strict scorer.
 
-## GPT-2 (`GPT2/`, local)
+## Bitext
+
+Every Bitext baseline runs on the same fixed **2,687-message validation set**: 10% of Bitext, stratified by intent with seed 42. All 27 intents are covered. Every model gets the same prompt, which lists all allowed labels and their category mapping but never the answer. Decoding is greedy with at most 64 new tokens. Each full output is scored by `utils.baseline_utils.score_output`, with no JSON repair, no extraction of JSON fragments, and no constrained decoding.
+
+### GPT-2 (`GPT2/`, local)
 
 Open [GPT2/run_baseline.ipynb](GPT2/run_baseline.ipynb) with the project's `.venv` kernel and run the cells in order. The notebook has five steps: configuration, preparing the 10% sample, loading GPT-2, generating and saving the CSV, and inspecting the results. If you only need the data, stop after step 2.
 
@@ -27,7 +31,7 @@ Open [GPT2/run_baseline.ipynb](GPT2/run_baseline.ipynb) with the project's `.ven
 
 Result (2026-11-16, CPU, float32, batch 16): every one of the 2,687 outputs failed strict JSON parsing and hit the 64-token limit, so every metric is 0%.
 
-## Gemma 4 E4B and E2B (`Gemma4_E4B/`, `Gemma4_E2B/`, Colab)
+### Gemma 4 E4B and E2B (`Gemma4_E4B/`, `Gemma4_E2B/`, Colab)
 
 Open [Gemma4_E4B/Colab_Gemma_E4B.ipynb](Gemma4_E4B/Colab_Gemma_E4B.ipynb) or [Gemma4_E2B/Colab_Gemma_E2B.ipynb](Gemma4_E2B/Colab_Gemma_E2B.ipynb) in Colab with an **L4 or A100**. A T4 does not support bfloat16. In bfloat16, E4B needs about 16 GB and E2B about 10 GB. The notebook goes through these steps:
 
@@ -49,6 +53,60 @@ python -m utils.gemma_baseline --model e2b --prepare-sample
 - The prompt is a single user turn through the chat template with `enable_thinking=False`. The run stops if a thinking marker appears in the rendered prompt or in the output. Batch size is 16. `hit_length_limit` means no stop token appeared within 64 tokens.
 - The runner downloads the pinned Bitext CSV and rebuilds the 2,687-message sample. It refuses to run unless both the CSV hash and the sample hash match the GPT-2 split.
 - Runs resume from `predictions.jsonl`. To stop after the current batch, create a `PAUSE` file in the output folder. Package versions and the GPU are recorded per session in `environment.json`. Changing the batch size, revision, or chat template requires a new output folder.
-- `--adapter-dir` evaluates a LoRA adapter with the same decoding and records the adapter's hashes in `run_config.json`. The SFT trainer and the MASSIVE evaluation run adapters this way.
+- `--adapter-dir` evaluates a LoRA adapter with the same decoding and records the adapter's hashes in `run_config.json`. The SFT trainer and the MASSIVE runner evaluate adapters this way.
 
 Results: E4B scored 85.37% all correct. E2B has not been run yet.
+
+## MASSIVE en-US (`Gemma4_MASSIVE/`, Colab)
+
+[MASSIVE](https://huggingface.co/datasets/AmazonScience/massive) en-US is the dataset for the DPO and GRPO stage. After Bitext SFT, Gemma 4 E4B and E2B are near the ceiling on Bitext, so Bitext cannot show what DPO or GRPO add. The runs here are the starting points for that comparison: the zero-shot model, and the Bitext SFT adapter that DPO and GRPO start from.
+
+MASSIVE uses the same task as Bitext with a different label list:
+
+- The prompt builder, chat template (thinking disabled), greedy decoding, and strict scorer are all unchanged.
+- MASSIVE `scenario` (18 labels) fills the `category` key, `intent` (60 labels) fills the `intent` key, and `utt` is the message.
+- Every MASSIVE intent belongs to exactly one scenario, so the label mapping has the same shape as in Bitext.
+
+### Data
+
+[utils/massive_utils.py](../utils/massive_utils.py) downloads the official 1.1 tarball (about 40 MB, hash-checked) into `data/raw/massive/` and reads only `en-US`. The Hugging Face repo only has a loading script, which current `datasets` releases no longer run.
+
+| Partition | Rows | Use |
+| --- | --- | --- |
+| `dev` | 2,033 | Validation: model selection and all comparisons |
+| `test` | 2,974 | Final report only, after the DPO/GRPO settings are frozen |
+| `train` | 11,514 | Split into the `sft`, `preference`, and `rl` pools |
+
+- `dev` and `test` are shuffled with seed 42 and checked against [data/splits/massive_en_v1/manifest.json](../data/splits/massive_en_v1/manifest.json).
+- `train` is split by normalized message group, stratified by intent, into `sft`, `preference`, and `rl` pools in a 2:1:1 ratio (`build_pools`). The pools are used as follows:
+  - `sft`: the SFT control.
+  - `preference`: DPO.
+  - `rl`: GRPO.
+- Before the split, `build_pools` drops two kinds of train rows: rows whose message also appears in dev or test (33 rows), and message groups whose copies carry different intents. `load_pool(name)` rebuilds a pool and checks it against the manifest.
+- The tracked manifest does not contain the pools yet. Regenerate it with `python -m utils.massive_utils`.
+
+### Running
+
+Open [Gemma4_MASSIVE/Colab_MASSIVE_Gemma.ipynb](Gemma4_MASSIVE/Colab_MASSIVE_Gemma.ipynb) in Colab with an L4 or A100. The first code cell sets `MODEL`, `SPLIT` (keep `dev`), `SFT_RUN` (the Bitext SFT Drive folder, default `sft_full_1ep`), and `BRANCH`. The notebook runs these steps:
+
+1. Prepares the split.
+2. Runs a 32-example smoke test.
+3. Evaluates the base model.
+4. Evaluates the Bitext SFT adapter (`outputs/gemma4_<model>_<SFT_RUN>/best_adapter` on Drive).
+5. Compares the two and breaks down the errors.
+
+Outputs go to `MyDrive/StructRL_colab/outputs/massive/`.
+
+The notebook uses the runner [utils/massive_baseline.py](../utils/massive_baseline.py), which reuses `utils.gemma_baseline` unchanged and resumes from `predictions.jsonl`. To run it from the project root on any CUDA machine:
+
+```bash
+python -m utils.massive_baseline --model e4b --split dev
+```
+
+```bash
+python -m utils.massive_baseline --model e4b --split dev --adapter-dir train/sft/Gemma4_E4B/outputs/gemma4_e4b_sft_full/best_adapter --name sft_full_1ep
+```
+
+By default, outputs go to the git-ignored `baseline/Gemma4_MASSIVE/outputs/`.
+
+No MASSIVE results exist yet.
