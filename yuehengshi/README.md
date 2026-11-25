@@ -36,15 +36,16 @@ new tokens. All numbers below are validation numbers from one training seed unle
 | GRPO vs SFT on the same random-key data, at matched lr 2e-5 (3 training seeds, **test split**) | C: GRPO 80.8% ± 2.1 vs SFT 65.3% ± 2.6 (+15.5, every seed p<1e-50); B: −4.6; D: −3.4 |
 | The C gain is not just more updates | Budget-matched SFT (2 epochs, 484 updates): C 74.5% vs GRPO 82.9% (332 / 115 fixed / regressed); D tie (46.6 vs 46.0, n.s.) |
 | Validation and test agree | Every GPT-2 Hard v2 model is within 2 points between val and test on every set |
-| **GRPO at lr 5e-5 is the best GPT-2 model on every set** (3 training seeds, test) | A/B/C/D 99.5 / 99.5 / 99.5 / 74.2 ± 4.9. Vs SFT at the same lr 5e-5: C +23.3, D +27.3, B +5.9; every seed p<1e-37 on B/C/D |
+| **GRPO at lr 5e-5 is the best GPT-2 model on every set** (3 training seeds, test) | A/B/C/D 99.5 / 99.5 / 99.5 / 74.2 ± 4.9. Vs SFT at the same lr 5e-5 (3 seeds: 99.1 / 95.3 / 74.8 / 45.2): B +4.2, C +24.7, D +29.0 |
+| DPO's loss on unseen wordings comes from gold-as-chosen pairs | Without gold pairs (736 on-policy pairs): B 99.3 vs 70.3 with gold; lowering the NLL weight to 0.1 makes B/D worse, not better |
 | On Qwen, all three post-SFT methods reach about 99% on every set, and GRPO is not better than SFT | Test D: SFT pilot 91.4, SFT control 99.2, GRPO 99.0, DPO + NLL 98.7; GRPO vs SFT control n.s. on every set |
 | D failures are one unseen wording | GRPO lr 5e-5 scores 98–99% on one unseen wording and 40–61% on the other ("Nest two string fields inside ...") |
 | DPO with gold targets as "chosen" collapses | A 2.8%, mostly invalid JSON (repeated key tokens) |
 
 **Results that are not solid yet**
 
-- DPO runs (on-policy pairs; all pairs + NLL) are one seed each. DPO + NLL fixes C (97.7%) but loses 29
-  points on B, so its result depends on the wording set.
+- DPO runs are one seed each. No DPO variant matches GRPO: with gold pairs it fixes C but loses B/D, and
+  without them it keeps B but fixes C much less (59.8%), because only 19% of prompts give a pair.
 - Training-only wordings in RL prompts made GRPO worse (one seed): one seen wording broke (A 81%), and D
   did not improve.
 - Qwen vs GPT-2 differs in size, pretraining, instruction tuning and tokenizer, so the gap cannot be
@@ -54,8 +55,9 @@ new tokens. All numbers below are validation numbers from one training seed unle
 
 1. Adopt Hard v2 (or a variant) as the shared Hard definition? Held-out names `kind`/`type` are ambiguous
    (Qwen swaps values for them); changing the pool would invalidate current C/D numbers.
-2. DPO pairs: on-policy pairs work but cover only 16% of prompts; gold-as-chosen pairs collapse the model
-   without an extra NLL term. Is DPO + NLL on the chosen answer (RPO-style) acceptable as "DPO" for the report?
+2. DPO pairs: on-policy pairs are safe but cover only 16–19% of prompts; gold-as-chosen pairs collapse the
+   model without an NLL term and hurt unseen wordings with it. Which DPO variant goes in the report (on-policy
+   only, or RPO-style DPO + NLL), and is it fine to report both?
 3. Second model: Gemma 4 E4B saturates Medium after SFT (99.89%), and Qwen nearly saturates Hard v2 after
    a small SFT. Would running Gemma 4 E2B on Hard v2 (Colab) give the second model RL headroom (D set)?
 
@@ -70,6 +72,7 @@ new tokens. All numbers below are validation numbers from one training seed unle
 | `Colab_Qwen_Hard.ipynb` | Colab (free T4 is enough): Qwen2.5-0.5B SFT pilot, GRPO, SFT control, DPO+NLL and test eval on Hard v2, outputs on Drive |
 | `train_grpo_hard.py` | GRPO on Hard (`--version v1/v2`, `--rl-keys seen/random`), starting from a Hard SFT adapter |
 | `models.py` | Model registry: GPT-2 (raw prompt) and Qwen2.5-0.5B-Instruct (chat template, LoRA on all projections) |
+| `make_figures.py` | Report figures and the main test table (`figures/`) from the saved summaries |
 | `eval_zero_shot_hard.py` | Zero-shot evaluation of a base model on all Hard eval sets |
 | `eval_test_hard.py` | Evaluate saved Hard adapters on the test split (2,580 messages), all eval sets |
 | `eval_test_medium.py` | Evaluate a Medium adapter on the held-out test split |
@@ -417,14 +420,59 @@ Accuracy by wording (test, all-correct %):
     stays at 40–61%, mostly schema violations (the same wording is where Qwen drops the outer key, finding 16).
 28. **DPO + NLL no longer collapses, but overfits the seen wordings.** C reaches 97.7% (close to GRPO), A is
     unchanged, but B drops from 93.6% to 70.3% and D to 34.8%. Almost all of the loss is on the category-first
-    unseen wording (B 42%, D 1%). The gold "chosen" answers only use seen wordings, and the NLL term trains
-    on them directly, so this looks like SFT-style overfitting to wording rather than a DPO effect.
+    unseen wording (B 42%, D 1%). The ablations below show the cause is the gold-as-chosen pairs, not the
+    NLL term (finding 35).
 29. **Training-only wordings did not help D and hurt GRPO.** With mixed wordings, GRPO D stays at 70.1%
     (n.s. vs seed 42), while one seen wording (seen1, intent first, same opening as seen0) drops to 22%: the
     model puts the category value under the first-named key. The SFT control gets +4 on D but loses on
     A, B and C. More varied wording in the RL prompts is not enough; the unseen1 failure needs a different fix.
 30. **Qwen SFT pilot on test:** A/B/C/D 98.3 / 98.2 / 96.6 / 92.5 (validation 97.4 / 97.3 / 95.5 / 90.8).
     Its D failures are also mostly the unseen1 wording (88% vs 97% for unseen0).
+
+### DPO ablations and SFT control seeds 43/44 (2026-11-25)
+
+- **SFT control lr 5e-5, seeds 43/44:** as above with `--train-seed 43/44`.
+- **DPO + NLL, no gold:** resampled 8 per prompt with `--no-gold-fallback`; a pair only when sample rewards
+  differ, chosen = best sample. 736 pairs (3,039 prompts skipped with no reward variance, 96 all correct).
+  beta 0.5, NLL alpha 1.0.
+- **DPO + NLL alpha 0.1:** the same 3,775 pairs (84% gold vs worst) as DPO + NLL, NLL weight 0.1.
+
+Test split, all-correct (validation in parentheses):
+
+| Run | A | B | C | D |
+|---|---|---|---|---|
+| SFT control lr 5e-5, seed 43 | 99.2 (98.6) | 95.9 (95.6) | 73.2 (73.5) | 43.5 (45.2) |
+| SFT control lr 5e-5, seed 44 | 99.0 (98.1) | 96.4 (96.2) | 75.1 (74.7) | 45.3 (46.2) |
+| **SFT control lr 5e-5 (mean ± sd, 3 seeds)** | 99.1 ± 0.1 | 95.3 ± 1.5 | 74.8 ± 1.5 | 45.2 ± 1.7 |
+| **GRPO lr 5e-5 (mean ± sd, 3 seeds)** | 99.5 ± 0.1 | 99.5 ± 0.1 | 99.5 ± 0.1 | 74.2 ± 4.9 |
+| DPO + NLL, all pairs (alpha 1.0) | 99.5 (99.0) | 70.3 (71.4) | 97.7 (97.7) | 34.8 (37.4) |
+| DPO + NLL, all pairs, alpha 0.1 | 98.3 (97.9) | 66.5 (67.8) | 89.0 (88.1) | 26.4 (29.0) |
+| DPO + NLL, no gold (736 pairs) | 99.3 (98.8) | 99.3 (98.7) | 59.8 (58.7) | 55.3 (55.0) |
+| DPO, on-policy pairs, no NLL (607 pairs, beta 0.1) | 98.4 (97.4) | 99.1 (98.5) | 62.3 (59.2) | 56.8 (55.4) |
+
+Paired on test (fixed / regressed; p<1e-5 unless given):
+
+| Comparison | A | B | C | D |
+|---|---|---|---|---|
+| DPO no gold vs DPO + NLL (gold) | 3 / 7 (n.s.) | 751 / 4 | 4 / 982 | 774 / 246 |
+| DPO alpha 0.1 vs alpha 1.0 | 0 / 31 | 25 / 124 | 4 / 229 | 2 / 221 |
+| GRPO seed 42 vs DPO no gold | 10 / 6 (n.s.) | 10 / 6 (n.s.) | 1,028 / 5 | 726 / 364 |
+
+By wording (test): DPO no gold keeps both unseen wordings on B (99 / 99) and gets D 59 / 52; with gold pairs
+the category-first unseen wording drops to B 42 / D 1 (alpha 1.0) and B 39 / D 0 (alpha 0.1).
+
+35. **The gold-as-chosen pairs cause DPO's loss on unseen wordings, not the NLL term.** Removing the gold pairs
+    brings B back to 99.3% (751 fixed / 4 regressed). Lowering the NLL weight to 0.1 makes every set worse
+    (B 66.5, D 26.4), so the NLL term is what keeps the gold pairs from collapsing the model, not what causes
+    the forgetting. The DPO term itself, pushing gold JSON up against the model's own samples, is what drives
+    the category-first unseen wording to 0–1% on D.
+36. **Without gold pairs, DPO is safe but too sparse.** Only 19% of prompts have samples with different rewards,
+    so DPO no gold fixes C much less than GRPO (59.8 vs 99.4; 1,028 / 5). It is close to on-policy DPO without
+    NLL (62.3 / 56.8), so the NLL term adds little there. GRPO uses the same reward signal but keeps
+    resampling as the policy changes, which gives it signal on more prompts over training.
+37. **GRPO's advantage over SFT holds against 3 control seeds.** The lr 5e-5 SFT control is stable across seeds
+    (C 74.8 ± 1.5, D 45.2 ± 1.7); GRPO is +24.7 on C and +29.0 on D on average, and its worst seed (D 69.3)
+    is still 22 points above the best control seed (46.9).
 
 ## Qwen2.5-0.5B-Instruct on Hard v2
 
@@ -464,8 +512,8 @@ Run with `Colab_Qwen_Hard.ipynb` (fp32, T4), same settings as the GPT-2 lr 5e-5 
 pilot retrained on Colab (it differs slightly from the local MPS pilot: test D 91.4 vs 92.5). RL split
 3,871 rows with random key names; one training seed each.
 
-- **GRPO lr 5e-5:** sample all-correct on RL prompts went from 62% (step 0) to 100% by step ~240, so the
-  second half of training had almost no groups with signal.
+- **GRPO lr 5e-5:** sample all-correct on RL prompts rose from about 60% to 95% within 60 steps (GPT-2 took
+  about 300 steps); see `figures/grpo_training_signal.png`.
 - **DPO + NLL (beta 0.5, alpha 1):** 2,773 pairs, of which 2,151 best vs worst (on-policy) and 622 gold vs
   worst; 1,098 prompts skipped because all 8 samples were correct. On GPT-2 84% of pairs used gold targets.
 - **SFT control lr 5e-5:** gold targets on the same rows and keys, 1 epoch.
@@ -495,11 +543,46 @@ Cells without a p-value have p<1e-5.
     after GRPO, DPO + NLL or SFT control; the pilot's 145 invalid-JSON and 42 schema failures on D disappear.
     The remaining errors (about 1%) are almost all wrong intent labels, which none of the methods fixes.
 32. **GRPO is not better than SFT on Qwen.** GRPO and the lr-matched SFT control differ by 0.1–0.3 points
-    (n.s. on every set). The RL task was too easy for Qwen: samples were all correct after half of training.
+    (n.s. on every set). The RL task was too easy for Qwen: its samples were 95% correct within 60 steps.
     On GPT-2 the same comparison gave GRPO +23 (C) and +27 (D). RL's advantage shows up where the SFT model
     has a systematic failure that sampling can still find correct answers for.
 33. **DPO + NLL does not lose B/D on Qwen**, unlike GPT-2 (finding 28). The difference matches the pair mix:
     78% of Qwen pairs are on-policy, against 16% on GPT-2. It is still slightly below SFT control on A, B, D.
+
+## Report figures, main table, and the D failure mode (2026-11-25)
+
+`make_figures.py` writes `figures/main_results.png`, `figures/grpo_training_signal.png` and
+`figures/main_results.md` from the test summaries (Qwen results are read from `outputs/colab_qwen_hardv2/`,
+copied from Google Drive). Rerun it after new seeds finish.
+
+![Main results](figures/main_results.png)
+
+![GRPO training signal](figures/grpo_training_signal.png)
+
+Zero-shot ("Original") is 0–1% on every set for both models under the strict scorer (see the Hard v2
+results and the Qwen section), so it is left out of the figure.
+
+**What goes wrong on D (GPT-2).** Almost all D failures come from the category-first unseen wording
+`"{ck}" (the category) and "{ik}" (the intent)`. In every model the inner object lists the **category
+value first**; the error is which key name goes first. On that wording (1,295 test rows):
+
+| Run | First key correct (ck), all correct | First key = intent key, value = category | Other |
+|---|---|---|---|
+| SFT control lr 5e-5 | 264 | 1,026 | 5 |
+| GRPO lr 5e-5, seed 42 | 515 | 764 | 16 |
+| GRPO lr 5e-5, seed 43 | 785 | 447 | 63 |
+| GRPO lr 5e-5, seed 44 | 639 | 589 | 67 |
+
+Example (`outer=record, ck=bucket, ik=kind`): output `{"record": {"kind": "REFUND", "bucket": "track_refund"}}`.
+Both key names are copied from the prompt and the outer key is right, but the category is written under the
+intent key. So the model has learned "category value first" and picks the first key by a surface cue that
+this wording breaks. Relative to the SFT control, GRPO fixes 25–51% of these rows depending on the seed.
+
+34. **The remaining GPT-2 gap is key-to-role binding on one wording, not copying.** On D, key names are copied
+    correctly in nearly every output; the failure is attaching the category to the right name when the prompt
+    says `"X" (the category)`. A reward that only checks the final JSON gives GRPO the signal to fix this, and
+    gets this wording to 40–61%. The lr-matched SFT control gets 20%, below the 43% of the SFT model it
+    starts from.
 
 ## Next steps (proposed)
 
@@ -511,6 +594,6 @@ Cells without a p-value have p<1e-5.
 - Done 2026-11-25: GRPO lr 5e-5 seeds 43/44, SFT control at lr 5e-5, DPO + NLL, mixed wordings (see
   "Seeds 43/44 at lr 5e-5, ...").
 - Done 2026-11-25: Qwen GRPO, SFT control and DPO + NLL on Colab (see "Qwen: GRPO, DPO + NLL and SFT control").
-- DPO + NLL with on-policy chosen answers (best sample instead of gold), or a smaller NLL weight, to see
-  whether the B/D loss comes from the gold targets.
-- Look at why the unseen1 wording fails on held-out names (output examples by key name).
+- Done 2026-11-25: DPO ablations (no gold pairs; NLL weight 0.1) and SFT control seeds 43/44 (see "DPO
+  ablations and SFT control seeds 43/44").
+- Done 2026-11-25: D failure analysis and report figures (see "Report figures, main table, and the D failure mode").
