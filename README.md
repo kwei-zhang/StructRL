@@ -1,11 +1,11 @@
 # StructRL
 
-Do DPO and GRPO improve structured instruction following beyond supervised fine-tuning? The task is to classify a customer message and return only a JSON object such as `{"category": "ORDER", "intent": "cancel_order"}`. Outputs are scored strictly: no JSON repair and no constrained decoding.
+Do DPO, GRPO, and PPO improve structured instruction following beyond supervised fine-tuning? The task is to classify a customer message and return only a JSON object such as `{"category": "ORDER", "intent": "cancel_order"}`. Outputs are scored strictly: no JSON repair and no constrained decoding.
 
 The project runs in two stages:
 
 1. **Bitext.** Each model gets a zero-shot baseline and then LoRA SFT on [Bitext Customer Support](https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset). GPT-2 (124M) also has DPO and GRPO pilots here.
-2. **MASSIVE.** After SFT, Gemma 4 E4B and E2B are near the ceiling on Bitext. So DPO and GRPO (possibly PPO too) start from the Bitext SFT adapter and train on [MASSIVE](https://huggingface.co/datasets/AmazonScience/massive) en-US. An SFT run on the same amount of MASSIVE data is the control.
+2. **MASSIVE.** After SFT, Gemma 4 E4B and E2B are near the ceiling on Bitext. So DPO, GRPO, and PPO start from the Bitext SFT adapter and train on [MASSIVE](https://huggingface.co/datasets/AmazonScience/massive) en-US. There is no SFT on MASSIVE, and all three arms train on the same MASSIVE prompts.
 
 The design, the reward, and the to-do list are in [PLAN.md](PLAN.md).
 
@@ -13,9 +13,9 @@ The design, the reward, and the to-do list are in [PLAN.md](PLAN.md).
 
 | Path | Contents |
 | --- | --- |
-| `baseline/<Model>/` | Baseline notebooks: zero-shot on Bitext, and the MASSIVE starting points for DPO/GRPO (`Gemma4_MASSIVE/`). See [baseline/README.md](baseline/README.md) |
-| `train/<method>/<Model>/` | Training notebooks and entry points for each method (`sft`, `dpo`, `grpo`; `ppo` later); see [train/README.md](train/README.md) |
-| `utils/` | Shared code: prompts and strict scorer (`baseline_utils`), data splits (`data_utils`), GPT-2 SFT/DPO/GRPO (`sft_utils`, `dpo_utils`, `grpo_utils`), the Gemma 4 runner, SFT trainer, and MASSIVE DPO trainer (`gemma_baseline`, `gemma_sft`, `gemma_dpo`), and MASSIVE loading and runner (`massive_utils`, `massive_baseline`) |
+| `baseline/<Model>/` | Baseline notebooks: zero-shot on Bitext, and the MASSIVE starting points for DPO/GRPO/PPO (`Gemma4_MASSIVE/`). See [baseline/README.md](baseline/README.md) |
+| `train/<method>/<Model>/` | Training notebooks and entry points for each method (`sft`, `dpo`, `grpo`, `ppo`); see [train/README.md](train/README.md) |
+| `utils/` | Shared code: prompts and strict scorer (`baseline_utils`), data splits (`data_utils`), GPT-2 SFT/DPO/GRPO (`sft_utils`, `dpo_utils`, `grpo_utils`), the Gemma 4 runner, SFT trainer, MASSIVE DPO trainer, and MASSIVE GRPO/PPO trainer (`gemma_baseline`, `gemma_sft`, `gemma_dpo`, `gemma_rl`), and MASSIVE loading and runner (`massive_utils`, `massive_baseline`) |
 | `data/splits/` | Tracked split manifests. Raw data is downloaded into the git-ignored `data/raw/` |
 | `yuehengshi/` | Yueheng's own work: a Hard task variant, Qwen2.5-0.5B, and random-key GRPO. See [yuehengshi/README.md](yuehengshi/README.md) |
 
@@ -46,7 +46,8 @@ In VS Code, select `.venv/bin/python` as the notebook kernel. GPT-2 weights come
 | Bitext DPO / GRPO | GPT-2 | [train/dpo/GPT2/run_dpo.ipynb](train/dpo/GPT2/run_dpo.ipynb) / [train/grpo/GPT2/run_grpo.ipynb](train/grpo/GPT2/run_grpo.ipynb) |
 | MASSIVE baseline (zero-shot and Bitext SFT adapter) | Gemma 4 E4B / E2B | [baseline/Gemma4_MASSIVE/Colab_MASSIVE_Gemma.ipynb](baseline/Gemma4_MASSIVE/Colab_MASSIVE_Gemma.ipynb), or `python -m utils.massive_baseline --model e4b --split dev` |
 | MASSIVE DPO | Gemma 4 E2B | [train/dpo/Gemma4_E2B/Colab_DPO_Gemma_E2B.ipynb](train/dpo/Gemma4_E2B/Colab_DPO_Gemma_E2B.ipynb), or `python -m utils.gemma_dpo --model e2b --sft-adapter <best_adapter>` |
-| MASSIVE GRPO | Gemma 4 E4B / E2B | Not written yet |
+| MASSIVE GRPO | Gemma 4 E2B | [train/grpo/Gemma4_E2B/Colab_GRPO_Gemma_E2B.ipynb](train/grpo/Gemma4_E2B/Colab_GRPO_Gemma_E2B.ipynb), or `python -m utils.gemma_rl --method grpo --model e2b --sft-adapter <best_adapter>` |
+| MASSIVE PPO | Gemma 4 E2B | [train/ppo/Gemma4_E2B/Colab_PPO_Gemma_E2B.ipynb](train/ppo/Gemma4_E2B/Colab_PPO_Gemma_E2B.ipynb), or `python -m utils.gemma_rl --method ppo --model e2b --sft-adapter <best_adapter>` |
 
 ## Results
 
@@ -69,9 +70,9 @@ DPO and GRPO change the GPT-2 pilot by less than 1 point at lr 5e-6 and hurt it 
 
 ### MASSIVE en-US (2,033 dev messages)
 
-All correct, from the [MASSIVE runs](baseline/README.md#results). The Bitext SFT adapter starts DPO and GRPO.
+All correct, from the [MASSIVE runs](baseline/README.md#results). The Bitext SFT adapter starts DPO, GRPO, and PPO.
 
-| Model | Zero-shot | Bitext SFT adapter | + DPO | + GRPO | SFT control |
+| Model | Zero-shot | Bitext SFT adapter | + DPO | + GRPO | + PPO |
 | --- | --- | --- | --- | --- | --- |
 | Gemma 4 E4B | Not run yet | Not run yet | Not run yet | Not run yet | Not run yet |
 | Gemma 4 E2B | 62.91% | 67.98% | Not run yet | Not run yet | Not run yet |
@@ -80,7 +81,7 @@ All correct, from the [MASSIVE runs](baseline/README.md#results). The Bitext SFT
 
 - **Bitext validation:** 2,687 of 26,872 rows (10%), stratified by intent with seed 42. Every Bitext result above uses this set. The Gemma runner rebuilds it from the pinned CSV and checks its hash.
 - **Bitext training splits:** [data/splits/bitext_medium_v1/splits_manifest.json](data/splits/bitext_medium_v1/splits_manifest.json) has leak-free `sft`, `preference`, `rl`, and `test` splits. They exclude the 2,687 validation rows and 953 rows with duplicate messages, 3,640 rows in all.
-- **MASSIVE:** `dev` (2,033) is the validation set; `test` (2,974) is reserved for the final report. [data/splits/massive_en_v1/manifest.json](data/splits/massive_en_v1/manifest.json) pins the split hashes and the label list (18 scenarios → `category`, 60 intents → `intent`). MASSIVE train is split by message group into `sft`, `preference`, and `rl` pools in a 2:1:1 ratio, stratified by intent. The pools feed the SFT control, DPO, and GRPO.
+- **MASSIVE:** `dev` (2,033) is the validation set; `test` (2,974) is reserved for the final report. [data/splits/massive_en_v1/manifest.json](data/splits/massive_en_v1/manifest.json) pins the split hashes and the label list (18 scenarios → `category`, 60 intents → `intent`). MASSIVE train, minus rows that repeat a dev or test message or carry conflicting intents, is one `train` pool of 11,473 messages. DPO, GRPO, and PPO all use it.
 - The original Bitext CSV ([pinned revision](https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset/resolve/430d1a89bd93bd1fa23c16f29dd53e73f0087443/Bitext_Sample_Customer_Support_Training_Dataset_27K_responses-v11.csv?download=true)) goes in `data/raw/` for local GPT-2 runs. The Gemma runner downloads it on its own.
 
 Salesforce xLAM Function Calling is an optional later extension with more complex structured outputs.

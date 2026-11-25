@@ -37,8 +37,9 @@ MANIFEST_PATH = ROOT / "data/splits/massive_en_v1/manifest.json"
 # MASSIVE's own partitions; "dev" is the validation split.
 SPLITS = ("dev", "test")
 # MASSIVE train is split by normalized message group, stratified by intent, into these pools.
-# DPO and GRPO draw from disjoint pools of equal size; "sft" is kept for a MASSIVE SFT arm or control.
-POOL_WEIGHTS = (("sft", 2.0), ("preference", 1.0), ("rl", 1.0))
+# There is no MASSIVE SFT: DPO, GRPO, and PPO all start from the Bitext SFT adapter and share the
+# one "train" pool, so the arms see the same prompts. Take a prefix for a smaller run.
+POOL_WEIGHTS = (("train", 1.0),)
 POOLS = tuple(name for name, _ in POOL_WEIGHTS)
 
 

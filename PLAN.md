@@ -1,12 +1,12 @@
 # StructRL plan
 
-Updated: 2026-11-24. For how to run things and the current numbers, see [README.md](README.md).
+Updated: 2026-11-25. For how to run things and the current numbers, see [README.md](README.md).
 
 ## 1. Research question
 
-Can preference optimization (DPO) and on-policy RL (GRPO, possibly PPO) improve a structured classification task beyond supervised fine-tuning? Specifically:
+Can preference optimization (DPO) and on-policy RL (GRPO and PPO) improve a structured classification task beyond supervised fine-tuning? Specifically:
 
-- **Strong models, new data.** Gemma 4 E4B and E2B reach 85% or more zero-shot on Bitext, and E4B reaches 99.89% after one epoch of SFT. Bitext leaves no headroom for them. On MASSIVE, starting from the Bitext SFT adapter, does DPO or GRPO beat an SFT control trained on the same amount of MASSIVE data?
+- **Strong models, new data.** Gemma 4 E4B and E2B reach 85% or more zero-shot on Bitext, and E4B reaches 99.89% after one epoch of SFT. Bitext leaves no headroom for them. On MASSIVE, starting from the Bitext SFT adapter and with no SFT on MASSIVE, do DPO, GRPO, and PPO improve on that adapter, and which helps most on the same prompts?
 - **Weak model.** On Bitext, GPT-2 (124M) has a lot of headroom after a small SFT. Do DPO and GRPO add anything there?
 
 Input: a customer message plus the allowed labels and explicit JSON output rules. Output: only a JSON object with the correct `category` and `intent`.
@@ -40,7 +40,7 @@ Reward, where `P` = parsed, `S` = schema compliant, and `A` = fraction of the tw
 R = 0.1 * P + 0.2 * P * S + 0.7 * P * S * A
 ```
 
-Invalid JSON earns 0, a wrong structure 0.1, the correct structure with both labels wrong 0.3, and a fully correct answer 1. The same reward ranks DPO candidates and drives GRPO. Report the individual metrics as well: mean reward alone does not show improvement.
+Invalid JSON earns 0, a wrong structure 0.1, the correct structure with both labels wrong 0.3, and a fully correct answer 1. The same reward ranks DPO candidates and drives GRPO and PPO. Report the individual metrics as well: mean reward alone does not show improvement.
 
 ## 3. Stage A: Bitext (mostly done)
 
@@ -71,7 +71,7 @@ Data ([baseline/README.md](baseline/README.md#massive-en-us-gemma4_massive-colab
 - Labels: 18 scenarios (`category`) and 60 intents (`intent`).
 - `dev` (2,033 rows) is for model selection.
 - `test` (2,974 rows) is only for the final report.
-- `train` is split by message group, stratified by intent, into three pools in a 2:1:1 ratio: `sft`, `preference`, and `rl`.
+- `train` forms one pool, also called `train` (11,473 rows). It leaves out rows whose message appears in dev or test, and message groups whose copies carry different intents. DPO, GRPO, and PPO all use this pool, so the three arms see the same prompts. There is no SFT on MASSIVE.
 
 Experiment matrix for each model (E4B and E2B), all evaluated on MASSIVE dev:
 
@@ -79,14 +79,13 @@ Experiment matrix for each model (E4B and E2B), all evaluated on MASSIVE dev:
 | --- | --- | --- |
 | Zero-shot | Base model | — |
 | Bitext SFT | Bitext SFT adapter | — (transfer only) |
-| SFT control | Bitext SFT adapter | MASSIVE `sft` pool, gold targets |
-| DPO | Bitext SFT adapter | Pairs built from the MASSIVE `preference` pool |
-| GRPO | Bitext SFT adapter | Rollouts on the MASSIVE `rl` pool, with the reward above |
-| PPO (optional) | Bitext SFT adapter | MASSIVE `rl` pool |
+| DPO | Bitext SFT adapter | Pairs built from the MASSIVE `train` pool |
+| GRPO | Bitext SFT adapter | Rollouts on the MASSIVE `train` pool, with the reward above |
+| PPO | Bitext SFT adapter | Rollouts on the MASSIVE `train` pool, with the reward above and a learned value head |
 
 Rules:
 
-- DPO and GRPO each start fresh from the same Bitext SFT adapter, with new optimizer states, and are never chained. The frozen reference policy is that adapter, not the base model. Check this, because on the PEFT path the reference can silently fall back to the base model.
+- DPO, GRPO, and PPO each start fresh from the same Bitext SFT adapter, with new optimizer states, and are never chained. The frozen reference policy is that adapter, not the base model. Check this, because on the PEFT path the reference can silently fall back to the base model.
 - Keep the LoRA configuration and the set of trainable parameters the same across arms of one model.
 - DPO pairs:
   - Sample several candidates per prompt from the SFT adapter.
@@ -97,7 +96,13 @@ Rules:
 - GRPO:
   - Log mean reward, within-group reward std, the share of zero-variance groups, output length, the truncation rate, and the KL.
   - Prompts where every sample gets the same reward give no signal. Check generation diversity first.
-- For the SFT control, match the data amount, and if possible the update budget, so that any gain can be attributed to the algorithm rather than to extra labeled data.
+- PPO:
+  - The policy is the LoRA SFT adapter, as in the other arms. The critic is a scalar value head on the policy's last hidden state, so the backbone is shared and no second copy of the model is loaded. The value head starts from scratch; warm it up on SFT rollouts for a few steps before the first policy update.
+  - The reward model is the strict scorer, not a learned one. The scorer's reward comes at the last token, and every token also gets a KL penalty `-beta_kl * (log pi - log pi_ref)` against the frozen SFT adapter.
+  - Advantages use GAE (gamma 1, lambda 0.95), whitened per rollout batch. The policy loss is clipped (epsilon 0.2), the value loss is clipped too, and each rollout batch gets a few optimization epochs.
+  - Log mean reward, KL, clip fraction, value loss, the critic's explained variance, entropy, output length, and the truncation rate.
+- GRPO and PPO get the same generation budget (prompts × samples per prompt), so the comparison is between a group-relative baseline and a learned critic, not between amounts of sampling.
+- DPO, GRPO, and PPO use the same prompts. If a run uses only part of `train`, every arm uses the same prefix (`max_prompts`).
 - Count total cost per arm: training time, GPU, generated tokens, and update steps. For DPO, include candidate generation.
 
 ## 5. Reporting
@@ -109,7 +114,7 @@ Rules:
 - Discuss these limitations:
   - The starting models differ in more than parameter count.
   - Bitext is templated and synthetic.
-  - DPO and GRPO draw on different pools.
+  - There is no SFT control on MASSIVE. The reward is computed from the gold labels, so a gain cannot be separated from simply training on MASSIVE labels.
   - Duplicate detection covers normalized exact matches only.
 
 ## 6. To do
@@ -117,12 +122,11 @@ Rules:
 - [x] E2B zero-shot baseline and full SFT on Bitext (Colab).
 - [x] MASSIVE dev: zero-shot and Bitext SFT adapter for E2B (Colab).
 - [ ] MASSIVE dev: zero-shot and Bitext SFT adapter for E4B (Colab).
-- [x] Regenerate `data/splits/massive_en_v1/manifest.json` with the training pools.
-- [ ] MASSIVE SFT control trainer (`utils/gemma_sft.py` on a MASSIVE pool).
+- [x] Regenerate `data/splits/massive_en_v1/manifest.json` with the shared `train` pool.
 - [x] Gemma DPO on MASSIVE: trainer `utils/gemma_dpo.py`, E2B notebook in `train/dpo/Gemma4_E2B/`.
 - [ ] Run E2B DPO on Colab and tune beta and the learning rate on dev.
-- [ ] Gemma GRPO on MASSIVE (`train/grpo/Gemma4/`).
-- [ ] Decide on PPO.
+- [x] Gemma GRPO and PPO on MASSIVE: trainer `utils/gemma_rl.py`, E2B notebooks in `train/grpo/Gemma4_E2B/` and `train/ppo/Gemma4_E2B/`.
+- [ ] Run E2B GRPO and PPO on Colab with the same prompts and generation budget.
 - [ ] Freeze configurations, then evaluate on MASSIVE test (and Bitext test for the Bitext models).
 
 ## 7. Earlier design (superseded)

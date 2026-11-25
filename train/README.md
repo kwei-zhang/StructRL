@@ -86,13 +86,13 @@ The log, [EXPERIMENTS.md](EXPERIMENTS.md), lists all six pilots, at learning rat
 
 ### Gemma 4 on MASSIVE
 
-DPO and GRPO (possibly PPO) start from the Bitext SFT adapter and use the MASSIVE `preference` and `rl` pools, with an SFT control trained on the `sft` pool. See [PLAN.md](../PLAN.md) and the MASSIVE section of [baseline/README.md](../baseline/README.md). GRPO and the SFT control are not written yet.
+DPO, GRPO, and PPO start from the Bitext SFT adapter and share the MASSIVE `train` pool (11,473 messages). There is no SFT on MASSIVE. See [PLAN.md](../PLAN.md) and the MASSIVE section of [baseline/README.md](../baseline/README.md). All three have E2B Colab notebooks that read the SFT adapter from `outputs/gemma4_e2b_sft_full_1ep/best_adapter` on Drive and write to `outputs/massive/<method>/`.
 
 #### DPO (`dpo/Gemma4_E2B/`, Colab)
 
 Open [dpo/Gemma4_E2B/Colab_DPO_Gemma_E2B.ipynb](dpo/Gemma4_E2B/Colab_DPO_Gemma_E2B.ipynb) in Colab with an L4 or A100. It loads the E2B Bitext SFT adapter from `outputs/gemma4_e2b_sft_full_1ep/best_adapter` on Drive and writes to `outputs/massive/dpo/`. The shared trainer is [utils/gemma_dpo.py](../utils/gemma_dpo.py), which runs in four steps:
 
-1. **Candidates.** For each of the 2,879 `preference` prompts, it samples 8 completions from the frozen SFT adapter. Sampling uses temperature 1.0 only, with no top-k or top-p, and each completion is scored with the strict scorer. The token ids of each completion are saved, so DPO scores exactly what was sampled. Sampling resumes from the last complete batch.
+1. **Candidates.** For each of the 11,473 `train` prompts (or the first `--max-prompts`), it samples 8 completions from the frozen SFT adapter. Sampling uses temperature 1.0 only, with no top-k or top-p, and each completion is scored with the strict scorer. The token ids of each completion are saved, so DPO scores exactly what was sampled. Sampling resumes from the last complete batch.
 2. **Pairs.** For each prompt, the highest-reward distinct completion is chosen and the lowest rejected. Prompts whose candidates all get the same reward are dropped. `pair_stats.json` records the retention rate, the drop reasons, the reward gaps, sampling diversity, and the generation cost. No corrupted negatives or gold targets are used.
 3. **DPO.** The SFT adapter is the starting policy, with the same LoRA configuration. The sigmoid loss uses beta 0.1, learning rate 1e-5, cosine schedule with 10% warmup, 16 pairs per update, and 2 epochs. Dropout is disabled, so the policy equals the reference before the first update. The reference is the frozen SFT adapter: its log-probabilities are cached once, and the run stops if they match the base model's. The best epoch is chosen on the first 256 dev messages; epoch 0 is the SFT adapter itself.
 4. **Evaluation.** The best adapter runs on all 2,033 dev messages through `utils.massive_baseline`. It is compared with the SFT adapter's dev run row by row: fixed and regressed rows, with a two-sided sign test. The results go to `summary.json`.
@@ -104,3 +104,22 @@ python -m utils.gemma_dpo --model e2b --sft-adapter train/sft/Gemma4_E2B/outputs
 ```
 
 `--max-prompts 32` runs a quick end-to-end check in separate `_n32` folders.
+
+#### GRPO and PPO (`grpo/Gemma4_E2B/`, `ppo/Gemma4_E2B/`, Colab)
+
+Open [grpo/Gemma4_E2B/Colab_GRPO_Gemma_E2B.ipynb](grpo/Gemma4_E2B/Colab_GRPO_Gemma_E2B.ipynb) or [ppo/Gemma4_E2B/Colab_PPO_Gemma_E2B.ipynb](ppo/Gemma4_E2B/Colab_PPO_Gemma_E2B.ipynb) in Colab with an L4 or A100. Both use the shared trainer [utils/gemma_rl.py](../utils/gemma_rl.py) and differ only in the advantage estimate:
+
+- **Rollouts.** Each step samples 8 completions for each of 8 prompts from the current policy (64 completions; temperature 1.0, no top-k or top-p) and scores them with the strict scorer. One pass over the 11,473 prompts is 1,435 steps. Both methods use the same defaults, so they get the same generation budget.
+- **Reference.** The SFT adapter is loaded twice on one base model: as the trainable policy and as a frozen reference. The first step checks that the reference differs from the base model and equals the fresh policy.
+- **GRPO.** The advantage is the reward standardized within each prompt's group. The loss adds a k3 KL penalty (beta 0.04). With one update per rollout batch, the ratio is 1 and the clip is inactive.
+- **PPO.** A value head (one hidden layer of 256) on the final hidden state is the critic; it does not backpropagate into the backbone. Each token gets a KL penalty of 0.05 × (log pi_old − log pi_ref) as negative reward, and the strict reward is added at the last token. GAE (gamma 1, lambda 0.95) gives whitened advantages. The policy and value losses are clipped at 0.2, and each step makes 2 updates. The first 20 steps train only the value head.
+- **Selection and evaluation.** Every 100 steps the policy is evaluated with greedy decoding on the first 256 dev messages; step 0 is the SFT adapter. The best step is saved as `best_adapter` and evaluated on the full dev split as in DPO, with the paired comparison against the SFT adapter in `summary.json`.
+- **Resuming.** A checkpoint (adapter, optimizer, value head, history) is saved every 25 steps. Rerunning the training cell after a disconnect resumes from it with the same prompt order and sampling seeds. Every rollout is logged to `rollouts.jsonl`.
+
+Run folders are named by settings, for example `gemma4_e2b_grpo_g8_p8_b0.04_lr1e-05_1ep` and `gemma4_e2b_ppo_g8_p8_kl0.05_lr1e-05_1ep`. From the project root on any CUDA machine:
+
+```bash
+python -m utils.gemma_rl --method grpo --model e2b --sft-adapter train/sft/Gemma4_E2B/outputs/gemma4_e2b_sft_full/best_adapter
+```
+
+`--max-prompts N` uses the same prefix of `train` as the other arms, and `--max-steps N` stops early; both get their own folder suffix.

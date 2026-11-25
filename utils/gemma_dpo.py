@@ -2,7 +2,7 @@
 
 The run has four steps. Each one writes to disk and can be resumed or skipped on a rerun.
 
-1. Candidates. Sample `num_candidates` completions per prompt in the MASSIVE `preference`
+1. Candidates. Sample `num_candidates` completions per prompt in the MASSIVE `train`
    pool from the frozen SFT adapter (pure sampling: temperature only, no top-k or top-p),
    and score them with the strict scorer. Written to `<candidates_dir>/candidates.jsonl`.
 2. Pairs. For each prompt, the highest-reward distinct completion is chosen and the
@@ -43,7 +43,7 @@ from utils.baseline_utils import METRICS, score_output, write_json
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_ROOTS = {"e4b": ROOT / "train/dpo/Gemma4_E4B/outputs", "e2b": ROOT / "train/dpo/Gemma4_E2B/outputs"}
-POOL = "preference"
+POOL = "train"
 CANDIDATE_FIELDS = ("source_id", "group_id", "instruction", "target")
 
 
@@ -82,7 +82,7 @@ class DPOConfig:
 
 
 def load_prompts(config):
-    """The MASSIVE preference pool, checked against the tracked manifest."""
+    """The MASSIVE train pool, checked against the tracked manifest."""
     pool, taxonomy = mu.load_pool(POOL)
     if config.max_prompts:
         pool = pool[:config.max_prompts]
@@ -192,7 +192,7 @@ def sample_candidates(config, sft_adapter, candidates_dir):
     done = read_jsonl(path)
     for row, item in zip(done, pool):
         if any(row[key] != item[key] for key in CANDIDATE_FIELDS):
-            raise ValueError("candidates.jsonl does not match the preference pool order")
+            raise ValueError("candidates.jsonl does not match the train pool order")
     if len(done) >= len(pool):
         print(f"Candidates complete: {len(done)}/{len(pool)} prompts in {path}", flush=True)
         return done

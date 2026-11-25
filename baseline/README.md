@@ -75,15 +75,11 @@ MASSIVE uses the same task as Bitext with a different label list:
 | --- | --- | --- |
 | `dev` | 2,033 | Validation: model selection and all comparisons |
 | `test` | 2,974 | Final report only, after the DPO/GRPO settings are frozen |
-| `train` | 11,514 | Split into the `sft`, `preference`, and `rl` pools |
+| `train` | 11,514 | The `train` pool shared by DPO, GRPO, and PPO (11,473 after filtering) |
 
 - `dev` and `test` are shuffled with seed 42 and checked against [data/splits/massive_en_v1/manifest.json](../data/splits/massive_en_v1/manifest.json).
-- `train` is split by normalized message group, stratified by intent, into `sft`, `preference`, and `rl` pools in a 2:1:1 ratio (`build_pools`). The pools are used as follows:
-  - `sft`: the SFT control.
-  - `preference`: DPO.
-  - `rl`: GRPO.
-- Before the split, `build_pools` drops two kinds of train rows: rows whose message also appears in dev or test (33 rows), and message groups whose copies carry different intents. `load_pool(name)` rebuilds a pool and checks it against the manifest.
-- The tracked manifest records the pools: `sft` 5,734 rows, `preference` 2,879, and `rl` 2,860. Regenerate it with `python -m utils.massive_utils`.
+- `build_pools` turns `train` into one shuffled pool, also called `train`, that DPO, GRPO, and PPO share. There is no SFT on MASSIVE. It drops two kinds of rows first: rows whose message also appears in dev or test (33 rows), and message groups whose copies carry different intents (8 rows). `load_pool("train")` rebuilds the pool and checks it against the manifest.
+- The tracked manifest records the pool: 11,473 rows in 11,432 message groups. A smaller run takes a prefix of it (`max_prompts`), and every arm should use the same prefix. Regenerate the manifest with `python -m utils.massive_utils`.
 
 ### Running
 
