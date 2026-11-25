@@ -224,12 +224,22 @@ def make_value_head(hidden_size, width):
 # --------------------------------------------------------------------------- advantages
 
 
-def group_advantages(rewards, group_size, eps=1e-4):
-    """GRPO: standardize rewards within each group of samples for one prompt."""
+def group_advantages(rewards, group_size, valid=None, eps=1e-4):
+    """GRPO: standardize rewards within each group of samples for one prompt.
+
+    Rows marked invalid (cut short by a non-finite score) are left out of the group statistics
+    and get advantage 0; a group with fewer than two valid rows gets std 0.
+    """
     import torch
     rewards = torch.tensor(rewards, dtype=torch.float32).view(-1, group_size)
-    std = rewards.std(dim=1, keepdim=True)
-    return ((rewards - rewards.mean(dim=1, keepdim=True)) / (std + eps)).view(-1), std.view(-1)
+    valid = torch.ones_like(rewards, dtype=torch.bool) if valid is None else torch.tensor(valid).view(-1, group_size)
+    advantages, stds = torch.zeros_like(rewards), torch.zeros(rewards.shape[0])
+    for group in range(rewards.shape[0]):
+        kept = rewards[group][valid[group]]
+        if len(kept) >= 2:
+            stds[group] = kept.std()
+            advantages[group][valid[group]] = (kept - kept.mean()) / (stds[group] + eps)
+    return advantages.view(-1), stds
 
 
 def gae(rewards, values, gamma, lam):
@@ -542,19 +552,27 @@ def train(config, sft_adapter, run_dir, sample_root=rme.SAMPLE_ROOT):
         history["cost"]["generated_tokens"] += sum(output["generated_tokens"] for output in outputs)
         history["cost"]["completions"] += len(outputs)
         tick = time.perf_counter()
+        # Completions cut short by a non-finite score are logged but left out of the update.
+        valid = [not output["numerical_error"] for output in outputs]
+        all_rewards = [score["reward"] for score in scores]
+        keep = [index for index, ok in enumerate(valid) if ok]
+        records, scores = [records[i] for i in keep], [scores[i] for i in keep]
+        if not records:
+            raise RuntimeError(f"Every completion at step {step} hit a non-finite score")
         if history["reference_check"] is None:
             history["reference_check"] = check_reference(model, records, pad_id, config.temperature,
                                                          fresh=checkpoint is None)
             print(f"Reference check: vs base mean |diff| "
                   f"{history['reference_check']['mean_abs_logp_difference_vs_base']:.3f}", flush=True)
         rewards = [score["reward"] for score in scores]
+        extra_common = {"numerical_errors": len(outputs) - len(keep)}
         score_batch = 2 * config.micro_batch_size
         ref_logps, _ = score_rows(model, records, pad_id, score_batch, config.temperature, adapter=REFERENCE)
         targets = {"ref_logps": ref_logps, "old_logps": None}
         extra = {}
         if config.method == "grpo":
-            advantages, stds = group_advantages(rewards, config.samples_per_prompt)
-            targets["advantages"] = [advantages[i].expand(record["length"]) for i, record in enumerate(records)]
+            advantages, stds = group_advantages(all_rewards, config.samples_per_prompt, valid)
+            targets["advantages"] = [advantages[i].expand(record["length"]) for i, record in zip(keep, records)]
             if config.grpo_iterations > 1:
                 targets["old_logps"], _ = score_rows(model, records, pad_id, score_batch, config.temperature)
             extra = {"mean_group_reward_std": stds.mean().item(), "zero_variance_group_rate": (stds == 0).float().mean().item()}
@@ -563,7 +581,7 @@ def train(config, sft_adapter, run_dir, sample_root=rme.SAMPLE_ROOT):
             old_logps, old_values = score_rows(model, records, pad_id, score_batch, config.temperature, value_head)
             targets["old_logps"], targets["old_values"] = old_logps, old_values
             targets["advantages"], targets["returns"], extra = ppo_targets(config, scores, old_logps, ref_logps, old_values)
-            stds = group_advantages(rewards, config.samples_per_prompt)[1] if config.samples_per_prompt > 1 else None
+            stds = group_advantages(all_rewards, config.samples_per_prompt, valid)[1] if config.samples_per_prompt > 1 else None
             if stds is not None:
                 extra["zero_variance_group_rate"] = (stds == 0).float().mean().item()
             train_policy = step > config.critic_warmup_steps
@@ -578,14 +596,15 @@ def train(config, sft_adapter, run_dir, sample_root=rme.SAMPLE_ROOT):
                   "mean_completion_tokens": sum(o["generated_tokens"] for o in outputs) / len(outputs),
                   "truncation_rate": sum(o["hit_length_limit"] for o in outputs) / len(outputs),
                   "thinking_markers": sum(o["thinking_marker"] for o in outputs),
-                  "policy_updated": train_policy, **extra, **record, "lr": scheduler.get_last_lr()[0]}
+                  "policy_updated": train_policy, **extra_common, **extra, **record, "lr": scheduler.get_last_lr()[0]}
         history["steps"].append(record)
         with rollout_path.open("a", encoding="utf-8") as stream:
             for offset, index in enumerate(indices):
                 group = slice(offset * config.samples_per_prompt, (offset + 1) * config.samples_per_prompt)
                 stream.write(json.dumps({"step": step, "source_id": pool[index]["source_id"],
                                          "outputs": [o["text"] for o in outputs[group]],
-                                         "rewards": rewards[group]}, ensure_ascii=False) + "\n")
+                                         "rewards": all_rewards[group],
+                                         "numerical_error": valid[group].count(False)}, ensure_ascii=False) + "\n")
         if step % config.log_every == 0 or step == total_steps:
             elapsed = time.perf_counter() - window_start
             done = step - state["step"]
@@ -595,6 +614,8 @@ def train(config, sft_adapter, run_dir, sample_root=rme.SAMPLE_ROOT):
                     f"{record.get('zero_variance_group_rate', float('nan')):.0%} | {kl_name} {record['kl']:.4f} | "
                     f"clip {record['clip_fraction']:.3f} | entropy {record['entropy']:.3f} | "
                     f"len {record['mean_completion_tokens']:.1f} | trunc {record['truncation_rate']:.1%}")
+            if record["numerical_errors"]:
+                text += f" | numerical errors {record['numerical_errors']}"
             if config.method == "ppo":
                 text += (f" | value loss {record['value_loss']:.4f} | expl var {record['explained_variance']:.2f}"
                          + ("" if train_policy else " | critic warm-up"))

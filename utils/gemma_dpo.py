@@ -146,20 +146,54 @@ def split_completion(row, stop_ids):
     return row if stop is None else row[:stop + 1]
 
 
+def finite_guard(prompt_width, stop_ids):
+    """A logits processor that ends a row whose next-token scores contain NaN or +inf.
+
+    Without it, torch.multinomial hits a CUDA device-side assert and the whole run stops.
+    The row gets the stop token instead, and `flags` records which unfinished rows this
+    happened to, so their completions can be left out of training.
+    """
+    import torch
+    from transformers import LogitsProcessor
+
+    class FiniteGuard(LogitsProcessor):
+        def __init__(self):
+            self.flags = None
+            self.stop_id = sorted(stop_ids)[-1]
+            self.stop_ids = sorted(stop_ids)
+
+        def __call__(self, input_ids, scores):
+            if self.flags is None:
+                self.flags = torch.zeros(scores.shape[0], dtype=torch.bool, device=scores.device)
+            bad = torch.isnan(scores).any(-1) | torch.isposinf(scores).any(-1) | torch.isneginf(scores).all(-1)
+            generated = input_ids[:, prompt_width:]
+            finished = torch.isin(generated, torch.tensor(self.stop_ids, device=generated.device)).any(-1)
+            self.flags |= bad & ~finished
+            forced = torch.full_like(scores, float("-inf"))
+            forced[:, self.stop_id] = 0.0
+            return torch.where(bad.unsqueeze(-1), forced, scores)
+
+    return FiniteGuard()
+
+
 def sample_batch(model, tokenizer, texts, stop_ids, num_candidates, temperature, seed):
     """Sample num_candidates completions per rendered prompt; rows come back grouped by prompt."""
     import torch
+    from transformers import LogitsProcessorList
     torch.manual_seed(seed)
     inputs = tokenizer(texts, return_tensors="pt", padding=True, add_special_tokens=False).to(model.device)
+    width = inputs["input_ids"].shape[1]
+    guard = finite_guard(width, stop_ids)
     with torch.inference_mode():
         sequences = model.generate(
             **inputs, max_new_tokens=hb.MAX_NEW_TOKENS, do_sample=True, temperature=temperature,
             top_k=0, top_p=1.0, min_p=None, num_beams=1, repetition_penalty=1.0,
             num_return_sequences=num_candidates, pad_token_id=tokenizer.pad_token_id, use_cache=True,
+            logits_processor=LogitsProcessorList([guard]),
         ).cpu()
-    width = inputs["input_ids"].shape[1]
+    flags = guard.flags.cpu().tolist() if guard.flags is not None else [False] * sequences.shape[0]
     rows = []
-    for row in sequences[:, width:].tolist():
+    for row, numerical_error in zip(sequences[:, width:].tolist(), flags):
         ids = split_completion(row, stop_ids)
         stopped = bool(ids) and ids[-1] in stop_ids
         kept = ids[:-1] if stopped else ids
@@ -167,7 +201,8 @@ def sample_batch(model, tokenizer, texts, stop_ids, num_candidates, temperature,
         # candidate is scored like any other output instead of aborting the run.
         thinking = any(marker in tokenizer.decode(kept, skip_special_tokens=False) for marker in hb.THINKING_MARKERS)
         rows.append({"text": tokenizer.decode(kept, skip_special_tokens=True), "completion_ids": ids,
-                     "generated_tokens": len(ids), "hit_length_limit": not stopped, "thinking_marker": thinking})
+                     "generated_tokens": len(ids), "hit_length_limit": not stopped, "thinking_marker": thinking,
+                     "numerical_error": bool(numerical_error)})
     return [rows[i * num_candidates:(i + 1) * num_candidates] for i in range(len(texts))]
 
 
@@ -246,11 +281,17 @@ def sample_candidates(config, sft_adapter, candidates_dir):
 
 
 def select_pair(candidates):
-    """Highest- vs lowest-reward distinct completion, first sampled on ties; None if no reward gap."""
+    """Highest- vs lowest-reward distinct completion, first sampled on ties; None if no reward gap.
+
+    Completions cut short by a non-finite score (`numerical_error`) are left out.
+    """
     distinct = {}
     for candidate in candidates:
-        distinct.setdefault(candidate["text"], candidate)
+        if not candidate.get("numerical_error"):
+            distinct.setdefault(candidate["text"], candidate)
     options = list(distinct.values())
+    if not options:
+        return None, "numerical_error"
     best = max(candidate["reward"] for candidate in options)
     worst = min(candidate["reward"] for candidate in options)
     if best == worst:
@@ -283,6 +324,7 @@ def summarize_candidates(rows, pairs, drops):
         "candidate_mean_reward": sum(c["reward"] for c in flat) / len(flat) if flat else None,
         "candidate_length_limit_rate": sum(c["hit_length_limit"] for c in flat) / len(flat) if flat else None,
         "candidates_with_thinking_marker": sum(c["thinking_marker"] for c in flat),
+        "candidates_with_numerical_error": sum(bool(c.get("numerical_error")) for c in flat),
         "generated_tokens": sum(c["generated_tokens"] for c in flat),
         "prompts_with_a_correct_candidate": sum(any(c["all_correct"] for c in row["candidates"]) for row in rows),
         "prompts_all_candidates_correct": sum(all(c["all_correct"] for c in row["candidates"]) for row in rows),

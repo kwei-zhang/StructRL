@@ -56,3 +56,6 @@ data/rollouts/
 # Local test suite
 /tests/
 
+
+# Personal Claude Code notes
+CLAUDE.local.md
