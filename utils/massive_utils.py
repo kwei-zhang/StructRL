@@ -12,6 +12,7 @@ longer run, so the official 1.1 tarball is downloaded directly and pinned by has
 from collections import Counter, defaultdict
 import hashlib
 import json
+import math
 from pathlib import Path
 import random
 import tarfile
@@ -35,6 +36,10 @@ CACHE_DIR = ROOT / "data/raw/massive"
 MANIFEST_PATH = ROOT / "data/splits/massive_en_v1/manifest.json"
 # MASSIVE's own partitions; "dev" is the validation split.
 SPLITS = ("dev", "test")
+# MASSIVE train is split by normalized message group, stratified by intent, into these pools.
+# DPO and GRPO draw from disjoint pools of equal size; "sft" is kept for a MASSIVE SFT arm or control.
+POOL_WEIGHTS = (("sft", 2.0), ("preference", 1.0), ("rl", 1.0))
+POOLS = tuple(name for name, _ in POOL_WEIGHTS)
 
 
 def normalize(text):
@@ -95,6 +100,76 @@ def build_split(rows, taxonomy, partition):
     ]
 
 
+def build_pools(rows, seed=SEED):
+    """Split MASSIVE train into POOL_WEIGHTS pools by message group, stratified by intent.
+
+    Train rows sharing a normalized message with dev or test are dropped, and so are groups
+    whose copies carry different intents, since they would get contradictory rewards.
+    """
+    held_out = {row["group_id"] for row in rows if row["partition"] in SPLITS}
+    groups = defaultdict(list)
+    for row in rows:
+        if row["partition"] == "train" and row["group_id"] not in held_out:
+            groups[row["group_id"]].append(row)
+    conflicting = sorted(gid for gid, members in groups.items() if len({m["intent"] for m in members}) > 1)
+    strata = defaultdict(list)
+    for gid in sorted(groups):
+        if gid not in conflicting:
+            members = sorted(groups[gid], key=lambda row: row["source_id"])
+            strata[members[0]["intent"]].append(members)
+    total = sum(weight for _, weight in POOL_WEIGHTS)
+    pools = {name: [] for name in POOLS}
+    rng = random.Random(seed)
+    for intent in sorted(strata):
+        intent_groups = strata[intent]
+        rng.shuffle(intent_groups)
+        raw = {name: len(intent_groups) * weight / total for name, weight in POOL_WEIGHTS}
+        quotas = {name: math.floor(raw[name]) for name in POOLS}
+        ranked = sorted(POOLS, key=lambda name: (-(raw[name] - quotas[name]), POOLS.index(name)))
+        for name in ranked[:len(intent_groups) - sum(quotas.values())]:
+            quotas[name] += 1
+        cursor = 0
+        for name in POOLS:
+            for members in intent_groups[cursor:cursor + quotas[name]]:
+                pools[name].extend(members)
+            cursor += quotas[name]
+    for name in POOLS:
+        pools[name].sort(key=lambda row: row["source_id"])
+        rng.shuffle(pools[name])
+    seen = set()
+    for name in POOLS:
+        current = {row["group_id"] for row in pools[name]}
+        if current & (seen | held_out):
+            raise AssertionError(f"Pool {name} shares a message group with another split")
+        seen |= current
+    excluded = sorted(row["source_id"] for row in rows if row["partition"] == "train" and row["group_id"] in held_out)
+    dropped = sorted(row["source_id"] for gid in conflicting for row in groups[gid])
+    return pools, excluded, dropped
+
+
+def format_example(row, taxonomy):
+    """A training example in the same shape as the evaluation samples, plus the target JSON string."""
+    target = {"category": row["category"], "intent": row["intent"]}
+    return {"source_id": row["source_id"], "group_id": row["group_id"], "instruction": row["instruction"],
+            "prompt": build_prompt(row["instruction"], taxonomy), "target": target,
+            "target_json": json.dumps(target, ensure_ascii=False, separators=(",", ":"))}
+
+
+def load_pool(name, cache_dir=CACHE_DIR):
+    """Rebuild one training pool from the tarball and check it against the tracked manifest."""
+    if name not in POOLS:
+        raise ValueError(f"pool must be one of {POOLS}")
+    expected = tracked_manifest()
+    if expected is None or "pools" not in expected:
+        raise FileNotFoundError(f"{MANIFEST_PATH} has no training pools")
+    rows, taxonomy = load_rows(download_tarball(cache_dir))
+    pools, _, _ = build_pools(rows)
+    ids = [row["source_id"] for row in pools[name]]
+    if ids != expected["pools"][name]["source_ids"]:
+        raise ValueError(f"Rebuilt MASSIVE pool {name} differs from the tracked manifest")
+    return [format_example(row, taxonomy) for row in pools[name]], taxonomy
+
+
 def sample_digest(sample):
     return hashlib.sha256(json.dumps(sample, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
@@ -140,11 +215,9 @@ def prepare_split(sample_dir, partition="dev", cache_dir=CACHE_DIR):
 
 
 def build_manifest(cache_dir=CACHE_DIR):
-    """Summary tracked in git: split hashes, taxonomy, and train rows to exclude from later DPO/GRPO pools."""
+    """Summary tracked in git: split hashes, taxonomy, and the training pools."""
     rows, taxonomy = load_rows(download_tarball(cache_dir))
-    held_out_groups = {row["group_id"] for row in rows if row["partition"] in SPLITS}
-    train = [row for row in rows if row["partition"] == "train"]
-    excluded = sorted(row["source_id"] for row in train if row["group_id"] in held_out_groups)
+    pools, excluded, dropped = build_pools(rows)
     return {
         "dataset_id": DATASET_ID, "dataset_version": DATASET_VERSION,
         "hf_reference_revision": HF_REFERENCE_REVISION, "tarball_url": TARBALL_URL,
@@ -157,6 +230,14 @@ def build_manifest(cache_dir=CACHE_DIR):
             for partition in SPLITS for sample in [build_split(rows, taxonomy, partition)]
         },
         "train_rows_sharing_dev_or_test_message": excluded,
+        "train_rows_with_conflicting_intents": dropped,
+        "pool_weights": dict(POOL_WEIGHTS),
+        "pools": {
+            name: {"size": len(members), "groups": len({row["group_id"] for row in members}),
+                   "intent_counts": dict(sorted(Counter(row["intent"] for row in members).items())),
+                   "source_ids": [row["source_id"] for row in members]}
+            for name, members in pools.items()
+        },
         "grouping": "NFKC + casefold + whitespace normalization; semantic near-duplicates not detected",
     }
 
