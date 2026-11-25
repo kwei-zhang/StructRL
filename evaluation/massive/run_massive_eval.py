@@ -1,7 +1,7 @@
 """Evaluate Gemma 4 (base or with a LoRA adapter) on MASSIVE en-US with the Bitext Medium protocol.
 
 Same chat template, greedy decoding, 64 new tokens, and strict scorer as the Bitext
-baseline (baseline/Gemma4_E4B/hf_baseline.py), which this reuses unchanged; only the
+baseline (utils/gemma_baseline.py), which this reuses unchanged; only the
 messages and the label list differ. Resumes from predictions.jsonl in the output folder.
 
 From the project root on a CUDA machine with bfloat16 support:
@@ -15,7 +15,7 @@ import argparse
 import json
 from pathlib import Path
 
-from baseline.Gemma4_E4B import hf_baseline as hb
+from utils import gemma_baseline as hb
 from utils import massive_utils as mu
 
 ROOT = Path(__file__).resolve().parents[2]

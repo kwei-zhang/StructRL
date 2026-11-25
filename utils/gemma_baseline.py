@@ -25,7 +25,7 @@ from utils.baseline_utils import (
     load_sample, score_output, select_sample, summarize, write_json,
 )
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 SAMPLE_DIR = ROOT / "baseline/GPT2/outputs/gpt2_bitext_10pct"
 # Both models share the chat template, tokenizer, stop tokens, and audio tower, so the
 # same prompts, decoding, and attention settings apply. Revisions are pinned; pass

@@ -3,7 +3,7 @@
 Training uses the same chat-template prompt as the baseline and supervises only the
 target JSON plus the terminal <turn|> token. The best epoch is chosen on the first
 256 validation examples; the saved adapter is then evaluated on the full 2,687-example
-validation set by baseline/Gemma4_E4B/hf_baseline.py with identical decoding.
+validation set by utils/gemma_baseline.py with identical decoding.
 Choose the model with --model (e4b by default) or SFTConfig.for_model(name, ...).
 """
 
@@ -17,11 +17,11 @@ from pathlib import Path
 import shutil
 import time
 
-from baseline.Gemma4_E4B import hf_baseline as hb
+from utils import gemma_baseline as hb
 from utils.baseline_utils import score_output, summarize, write_json
 from utils.data_utils import DEFAULT_SPLITS_DIR, format_sft_example, prepare_or_load_splits, select_stratified_subset
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_ROOTS = {"e4b": ROOT / "train/sft/Gemma4_E4B/outputs", "e2b": ROOT / "train/sft/Gemma4_E2B/outputs"}
 OUTPUT_ROOT = OUTPUT_ROOTS[hb.DEFAULT_MODEL]
 END_OF_TURN = "<turn|>"
