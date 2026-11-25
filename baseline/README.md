@@ -51,4 +51,4 @@ python -m utils.gemma_baseline --model e2b --prepare-sample
 - Runs resume from `predictions.jsonl`. To stop after the current batch, create a `PAUSE` file in the output folder. Package versions and the GPU are recorded per session in `environment.json`. Changing the batch size, revision, or chat template requires a new output folder.
 - `--adapter-dir` evaluates a LoRA adapter with the same decoding and records the adapter's hashes in `run_config.json`. The SFT trainer and the MASSIVE evaluation run adapters this way.
 
-Results: E4B scored 85.37% all correct; see [results/gemma4_e4b/](../results/gemma4_e4b/). E2B has not been run yet.
+Results: E4B scored 85.37% all correct. E2B has not been run yet.

@@ -18,10 +18,9 @@ The design, the reward, and the to-do list are in [PLAN.md](PLAN.md).
 | `evaluation/massive/` | MASSIVE evaluation; see [evaluation/massive/README.md](evaluation/massive/README.md) |
 | `utils/` | Shared code: prompts and strict scorer (`baseline_utils`), data splits (`data_utils`), GPT-2 SFT/DPO/GRPO (`sft_utils`, `dpo_utils`, `grpo_utils`), the Gemma 4 runner and SFT trainer (`gemma_baseline`, `gemma_sft`), and MASSIVE loading (`massive_utils`) |
 | `data/splits/` | Tracked split manifests. Raw data is downloaded into the git-ignored `data/raw/` |
-| `results/` | Tracked copies of finished runs (metrics, predictions, configs, executed notebooks). Model weights are not committed |
 | `yuehengshi/` | Yueheng's own work: a Hard task variant, Qwen2.5-0.5B, and random-key GRPO. See [yuehengshi/README.md](yuehengshi/README.md) |
 
-New code follows the same layout: a new method goes in `train/<method>/<Model>/`, and code shared by several notebooks goes in `utils/`. Every run writes to a git-ignored `outputs/` folder next to its notebook, or to Google Drive on Colab. Finished runs are copied into `results/`.
+New code follows the same layout: a new method goes in `train/<method>/<Model>/`, and code shared by several notebooks goes in `utils/`. Every run writes to a git-ignored `outputs/` folder next to its notebook, or to Google Drive on Colab. Run outputs and weights are not committed.
 
 ## Running
 
@@ -51,19 +50,19 @@ In VS Code, select `.venv/bin/python` as the notebook kernel. GPT-2 weights come
 
 ## Results
 
-All numbers are on validation sets, from one training seed, with greedy decoding (64 new tokens) and the strict scorer. **All correct** means valid JSON, the correct schema, and both labels correct.
+GPT-2 runs are stored in local `outputs/` folders and Gemma runs on Google Drive; neither is committed. All numbers are on validation sets, from one training seed, with greedy decoding (64 new tokens) and the strict scorer. **All correct** means valid JSON, the correct schema, and both labels correct.
 
 ### Bitext (2,687 validation messages)
 
-| Model | Method | JSON valid | Schema | Category | Intent | All correct | Source |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| GPT-2 | Zero-shot | 0.00% | 0.00% | 0.00% | 0.00% | 0.00% | Local run (every output hit the 64-token limit) |
-| GPT-2 | LoRA SFT pilot (1,080 rows, 3 epochs) | 100.00% | 95.01% | 83.77% | 54.30% | 53.41% | [results/pilot_sft/sft/](results/pilot_sft/sft/metrics.json) |
-| GPT-2 | SFT pilot → DPO (lr 5e-6) | 100.00% | 95.83% | 84.11% | 54.75% | 53.70% | [results/pilot_sft/dpo/](results/pilot_sft/dpo/gpt2_dpo_pilot_20261122T210554199258Z/metrics.json) |
-| GPT-2 | SFT pilot → GRPO (lr 5e-6) | 100.00% | 96.39% | 83.89% | 55.19% | 54.30% | [results/pilot_sft/grpo/](results/pilot_sft/grpo/gpt2_grpo_pilot_20261122T222249316727Z/metrics.json) |
-| Gemma 4 E4B | Zero-shot | 100.00% | 99.93% | 91.70% | 87.23% | 85.37% | [results/gemma4_e4b/baseline/](results/gemma4_e4b/baseline/metrics.json) |
-| Gemma 4 E4B | LoRA SFT, full split, 1 epoch | 100.00% | 100.00% | 99.89% | 99.89% | 99.89% | [results/gemma4_e4b/sft_full_1ep/](results/gemma4_e4b/sft_full_1ep/metrics.json) |
-| Gemma 4 E2B | Zero-shot, then SFT | — | — | — | — | Not run yet | |
+| Model | Method | JSON valid | Schema | Category | Intent | All correct |
+| --- | --- | --- | --- | --- | --- | --- |
+| GPT-2 | Zero-shot | 0.00% | 0.00% | 0.00% | 0.00% | 0.00% |
+| GPT-2 | LoRA SFT pilot (1,080 rows, 3 epochs) | 100.00% | 95.01% | 83.77% | 54.30% | 53.41% |
+| GPT-2 | SFT pilot → DPO (lr 5e-6) | 100.00% | 95.83% | 84.11% | 54.75% | 53.70% |
+| GPT-2 | SFT pilot → GRPO (lr 5e-6) | 100.00% | 96.39% | 83.89% | 55.19% | 54.30% |
+| Gemma 4 E4B | Zero-shot | 100.00% | 99.93% | 91.70% | 87.23% | 85.37% |
+| Gemma 4 E4B | LoRA SFT, full split, 1 epoch | 100.00% | 100.00% | 99.89% | 99.89% | 99.89% |
+| Gemma 4 E2B | Zero-shot, then SFT | — | — | — | — | Not run yet |
 
 DPO and GRPO change the GPT-2 pilot by less than 1 point at lr 5e-6 and hurt it at higher learning rates. [train/EXPERIMENTS.md](train/EXPERIMENTS.md) lists all six runs. GPT-2 full SFT (12,869 rows) reaches 99.1% all correct; that run is reported in [yuehengshi/README.md](yuehengshi/README.md).
 

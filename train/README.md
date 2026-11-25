@@ -37,7 +37,7 @@ Open [sft/GPT2/run_sft.ipynb](sft/GPT2/run_sft.ipynb), or run from the project r
 - Learning rate 2e-4, 3 epochs, batch 8 × 2.
 - The best epoch is chosen on the first 256 validation rows.
 
-Outputs go to `sft/GPT2/outputs/gpt2_sft_medium_<mode>/`, which is git-ignored. The pilot scored 53.41% all correct ([results/pilot_sft/sft/](../results/pilot_sft/sft/)). The DPO and GRPO notebooks load its `best_adapter/`.
+Outputs go to `sft/GPT2/outputs/gpt2_sft_medium_<mode>/`, which is git-ignored. The pilot scored 53.41% all correct. The DPO and GRPO notebooks load its `best_adapter/`.
 
 ### Gemma 4 E4B and E2B (`sft/Gemma4_E4B/`, `sft/Gemma4_E2B/`, Colab)
 
@@ -65,7 +65,7 @@ The command-line defaults are `--mode pilot --epochs 3`.
 - After each epoch, the model is scored on the first 256 validation rows, and the best epoch is saved to `best_adapter/`. The full 2,687-row evaluation then runs `utils.gemma_baseline` with that adapter on the base model recorded in the run's `run_config.json`.
 - After a disconnect, training restarts from the beginning. A finished training run is skipped on rerun, and the full evaluation resumes from its checkpoint.
 
-E4B, full split, 1 epoch: 99.89% all correct (2,684 / 2,687), up from 85.37% zero-shot ([results/gemma4_e4b/](../results/gemma4_e4b/)). E2B has not been run yet.
+E4B, full split, 1 epoch: 99.89% all correct (2,684 / 2,687), up from 85.37% zero-shot. E2B has not been run yet.
 
 ## DPO and GRPO
 
@@ -82,7 +82,7 @@ Each run writes a timestamped folder under `outputs/`. After a run, regenerate t
 .venv/bin/python -m train.summarize_runs
 ```
 
-The log, [EXPERIMENTS.md](EXPERIMENTS.md), lists all six pilots, at learning rates 5e-6, 2e-5, and 5e-5. Archived copies are in [results/pilot_sft/](../results/pilot_sft/). The best run of each method changes all correct by less than 1 point over the SFT pilot (DPO +0.30, GRPO +0.89 points at lr 5e-6).
+The log, [EXPERIMENTS.md](EXPERIMENTS.md), lists all six pilots, at learning rates 5e-6, 2e-5, and 5e-5. The best run of each method changes all correct by less than 1 point over the SFT pilot (DPO +0.30, GRPO +0.89 points at lr 5e-6).
 
 ### Gemma 4 on MASSIVE
 
