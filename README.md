@@ -14,6 +14,7 @@ Evaluating structured instruction following in language models by comparing LoRA
 | Gemma 4 E4B — LoRA SFT Full, 1 epoch (Colab) | [Gemma E4B SFT Colab notebook](train/sft/Gemma4_E4B/Colab_SFT_Gemma_E4B.ipynb) | [99.89% all correct](results/gemma4_e4b/sft_full_1ep/metrics.json); see [results/gemma4_e4b/](results/gemma4_e4b/) |
 | Gemma 4 E2B (bfloat16, transformers on Colab) | [Gemma E2B Colab notebook](baseline/Gemma4_E2B/Colab_Gemma_E2B.ipynb) | Not run yet |
 | Gemma 4 E2B — LoRA SFT Full, 1 epoch (Colab) | [Gemma E2B SFT Colab notebook](train/sft/Gemma4_E2B/Colab_SFT_Gemma_E2B.ipynb) | Not run yet |
+| Gemma 4 E4B / E2B on MASSIVE en-US — zero-shot and Bitext SFT adapter (Colab) | [MASSIVE Colab notebook](evaluation/massive/Colab_MASSIVE_Gemma.ipynb) | Not run yet |
 
 Existing GPT-2 baseline code and results are grouped under `baseline/GPT2/`, GPT-2 LoRA SFT, DPO, and GRPO code and checkpoints under `train/sft/GPT2/`, `train/dpo/GPT2/`, and `train/grpo/GPT2/`, and Gemma files under `baseline/Gemma4_12B/`, `baseline/Gemma4_E4B/`, `baseline/Gemma4_E2B/`, `train/sft/Gemma4_E4B/`, and `train/sft/Gemma4_E2B/`. E4B and E2B each have their own baseline and SFT Colab notebooks and output folders. Both use the shared runner `baseline/Gemma4_E4B/hf_baseline.py` and trainer `train/sft/Gemma4_E4B/train_sft.py`, selected with `--model`.
 
@@ -118,6 +119,17 @@ From the project root on any CUDA machine:
 
 ```bash
 python -m train.sft.Gemma4_E4B.train_sft --model e2b --mode full --epochs 1
+```
+
+## Gemma 4 on MASSIVE en-US (second dataset)
+
+Open [evaluation/massive/Colab_MASSIVE_Gemma.ipynb](evaluation/massive/Colab_MASSIVE_Gemma.ipynb) in Colab (L4 or A100). It evaluates the base model and the Bitext SFT adapter (`outputs/gemma4_<model>_sft_full_1ep/best_adapter` on Drive) on [MASSIVE](https://huggingface.co/datasets/AmazonScience/massive) en-US. The task is the Bitext Medium task with a different label list: same prompt builder, chat template, greedy decoding, and strict scorer, with MASSIVE `scenario` (18) in the `category` key and `intent` (60) in the `intent` key. The Hugging Face repo only has a loading script that current `datasets` no longer runs, so [utils/massive_utils.py](utils/massive_utils.py) reads the pinned 1.1 tarball directly. MASSIVE `dev` (2,033) is the validation split; `test` (2,974) is reserved for the final report. Both are shuffled with seed 42 and checked against [data/splits/massive_en_v1/manifest.json](data/splits/massive_en_v1/manifest.json), which also lists the 33 train rows whose normalized message appears in dev or test, to exclude from later DPO and GRPO pools.
+
+From the project root on any CUDA machine:
+
+```bash
+python -m evaluation.massive.run_massive_eval --model e4b --split dev
+python -m evaluation.massive.run_massive_eval --model e4b --split dev --adapter-dir outputs/gemma4_e4b_sft_full_1ep/best_adapter
 ```
 
 ## GPT-2 LoRA SFT on Bitext (Medium protocol)

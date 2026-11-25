@@ -213,8 +213,13 @@ def append_environment(out, record):
 
 
 def run_baseline(output_dir=OUTPUT_DIR, sample_dir=SAMPLE_DIR, model_id=MODEL_ID,
-                 revision=MODEL_REVISION, batch_size=16, max_examples=None, adapter_dir=None):
-    """Prevent two processes from writing the same run concurrently."""
+                 revision=MODEL_REVISION, batch_size=16, max_examples=None, adapter_dir=None,
+                 protocol=PROTOCOL_VERSION, expected_sample_sha256=SAMPLE_SHA256):
+    """Prevent two processes from writing the same run concurrently.
+
+    `protocol` and `expected_sample_sha256` default to the fixed Bitext validation sample;
+    another dataset (MASSIVE) passes its own, and the run config records that protocol.
+    """
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
     with (out / ".run.lock").open("a+") as lock:
@@ -225,15 +230,17 @@ def run_baseline(output_dir=OUTPUT_DIR, sample_dir=SAMPLE_DIR, model_id=MODEL_ID
         except OSError:
             # Some network filesystems (such as Google Drive in Colab) do not support flock.
             print("File locking is unavailable here; do not run this output directory twice at once.", flush=True)
-        return _run_baseline(out, Path(sample_dir), model_id, revision, batch_size, max_examples, adapter_dir)
+        return _run_baseline(out, Path(sample_dir), model_id, revision, batch_size, max_examples, adapter_dir,
+                             protocol, expected_sample_sha256)
 
 
-def _run_baseline(out, sample_dir, model_id, revision, batch_size, max_examples, adapter_dir):
+def _run_baseline(out, sample_dir, model_id, revision, batch_size, max_examples, adapter_dir,
+                  protocol=PROTOCOL_VERSION, expected_sample_sha256=SAMPLE_SHA256):
     """Resume the full fixed sample; max_examples only limits a smoke-test run."""
     if batch_size < 1 or (max_examples is not None and max_examples < 1):
         raise ValueError("batch_size and max_examples must be positive")
-    sample, manifest = load_sample(sample_dir)
-    if manifest["sample_sha256"] != SAMPLE_SHA256:
+    sample, manifest = load_sample(sample_dir, protocol=protocol)
+    if manifest["sample_sha256"] != expected_sample_sha256:
         raise ValueError("Sample differs from the fixed validation sample")
     taxonomy = manifest["taxonomy"]
     for name in ("samples.jsonl", "split.json"):
@@ -261,7 +268,7 @@ def _run_baseline(out, sample_dir, model_id, revision, batch_size, max_examples,
     texts = render_prompts(tokenizer, sample)
     template_sha256 = hashlib.sha256(tokenizer.chat_template.encode()).hexdigest()
     config = {
-        "protocol": PROTOCOL_VERSION, "sample_sha256": manifest["sample_sha256"],
+        "protocol": protocol, "sample_sha256": manifest["sample_sha256"],
         "model_id": model_id, "model_revision": revision,
         "backend": "Hugging Face transformers generate()", "device": "cuda", "dtype": "bfloat16",
         "attn_implementation": ATTN_IMPLEMENTATION, "seed": SEED, "batch_size": batch_size,

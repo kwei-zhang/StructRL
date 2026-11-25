@@ -1,0 +1,164 @@
+{
+  "dataset_id": "AmazonScience/massive",
+  "dataset_version": "1.1",
+  "hf_reference_revision": "ff6bd8e4b27c3543e4f8fe2108f32bb95a6f8740",
+  "tarball_url": "https://amazon-massive-nlu-dataset.s3.amazonaws.com/amazon-massive-dataset-1.1.tar.gz",
+  "tarball_sha256": "4cba5faa11c71437928e17cb1b9b3d8b8e727e7ea363a3a9a8045e19c0491577",
+  "locale": "en-US",
+  "protocol": "massive-en-medium-zero-shot-v1",
+  "seed": 42,
+  "field_mapping": {
+    "instruction": "utt",
+    "category": "scenario",
+    "intent": "intent"
+  },
+  "taxonomy": {
+    "alarm": [
+      "alarm_query",
+      "alarm_remove",
+      "alarm_set"
+    ],
+    "audio": [
+      "audio_volume_down",
+      "audio_volume_mute",
+      "audio_volume_other",
+      "audio_volume_up"
+    ],
+    "calendar": [
+      "calendar_query",
+      "calendar_remove",
+      "calendar_set"
+    ],
+    "cooking": [
+      "cooking_query",
+      "cooking_recipe"
+    ],
+    "datetime": [
+      "datetime_convert",
+      "datetime_query"
+    ],
+    "email": [
+      "email_addcontact",
+      "email_query",
+      "email_querycontact",
+      "email_sendemail"
+    ],
+    "general": [
+      "general_greet",
+      "general_joke",
+      "general_quirky"
+    ],
+    "iot": [
+      "iot_cleaning",
+      "iot_coffee",
+      "iot_hue_lightchange",
+      "iot_hue_lightdim",
+      "iot_hue_lightoff",
+      "iot_hue_lighton",
+      "iot_hue_lightup",
+      "iot_wemo_off",
+      "iot_wemo_on"
+    ],
+    "lists": [
+      "lists_createoradd",
+      "lists_query",
+      "lists_remove"
+    ],
+    "music": [
+      "music_dislikeness",
+      "music_likeness",
+      "music_query",
+      "music_settings"
+    ],
+    "news": [
+      "news_query"
+    ],
+    "play": [
+      "play_audiobook",
+      "play_game",
+      "play_music",
+      "play_podcasts",
+      "play_radio"
+    ],
+    "qa": [
+      "qa_currency",
+      "qa_definition",
+      "qa_factoid",
+      "qa_maths",
+      "qa_stock"
+    ],
+    "recommendation": [
+      "recommendation_events",
+      "recommendation_locations",
+      "recommendation_movies"
+    ],
+    "social": [
+      "social_post",
+      "social_query"
+    ],
+    "takeaway": [
+      "takeaway_order",
+      "takeaway_query"
+    ],
+    "transport": [
+      "transport_query",
+      "transport_taxi",
+      "transport_ticket",
+      "transport_traffic"
+    ],
+    "weather": [
+      "weather_query"
+    ]
+  },
+  "partition_rows": {
+    "dev": 2033,
+    "test": 2974,
+    "train": 11514
+  },
+  "splits": {
+    "dev": {
+      "size": 2033,
+      "sample_sha256": "89ca69b76bc913464d33451dc6d4afe825f4608ecbec28063195e55a332eaa66"
+    },
+    "test": {
+      "size": 2974,
+      "sample_sha256": "49579db9078565af0f54e23af6f7e6fab344c997f4cca9ff09f740c46ced6f30"
+    }
+  },
+  "train_rows_sharing_dev_or_test_message": [
+    45,
+    57,
+    340,
+    1456,
+    1588,
+    1957,
+    2487,
+    3033,
+    3154,
+    4231,
+    4282,
+    4566,
+    5123,
+    5639,
+    5841,
+    6569,
+    6728,
+    7771,
+    8545,
+    10443,
+    11198,
+    12007,
+    13876,
+    14202,
+    14405,
+    14829,
+    15408,
+    15422,
+    15646,
+    15782,
+    16623,
+    16757,
+    17118
+  ],
+  "grouping": "NFKC + casefold + whitespace normalization; semantic near-duplicates not detected"
+}
