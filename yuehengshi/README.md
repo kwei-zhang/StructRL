@@ -21,6 +21,8 @@ new tokens. All numbers below are validation numbers from one training seed unle
    (lr 2e-4 and lr 2e-5).
 5. Second model: Qwen2.5-0.5B-Instruct zero-shot and SFT pilot on Hard v2.
 6. GRPO lr sweep (5e-5, 1e-4) and DPO on the same random-key rows (2026-11-24).
+7. GRPO lr 5e-5 seeds 43/44, SFT control at lr 5e-5, DPO with an NLL term, and training-only wordings
+   in RL/SFT-control prompts (2026-11-25).
 
 **Results that are solid** (differences of tens of points on 2,687 examples, paired tests)
 
@@ -34,17 +36,19 @@ new tokens. All numbers below are validation numbers from one training seed unle
 | GRPO vs SFT on the same random-key data, at matched lr 2e-5 (3 training seeds, **test split**) | C: GRPO 80.8% ± 2.1 vs SFT 65.3% ± 2.6 (+15.5, every seed p<1e-50); B: −4.6; D: −3.4 |
 | The C gain is not just more updates | Budget-matched SFT (2 epochs, 484 updates): C 74.5% vs GRPO 82.9% (332 / 115 fixed / regressed); D tie (46.6 vs 46.0, n.s.) |
 | Validation and test agree | Every GPT-2 Hard v2 model is within 2 points between val and test on every set |
-| **GRPO at lr 5e-5 is the best model on every set** (one seed, test) | A/B/C/D 99.5 / 99.5 / 99.4 / 69.3. Vs the best SFT (lr 2e-4): B +11.8 (311 / 7), D +11.2 (383 / 92), A and C equal |
+| **GRPO at lr 5e-5 is the best GPT-2 model on every set** (3 training seeds, test) | A/B/C/D 99.5 / 99.5 / 99.5 / 74.2 ± 4.9. Vs SFT at the same lr 5e-5: C +23.3, D +27.3, B +5.9; every seed p<1e-37 on B/C/D |
+| On Qwen, all three post-SFT methods reach about 99% on every set, and GRPO is not better than SFT | Test D: SFT pilot 91.4, SFT control 99.2, GRPO 99.0, DPO + NLL 98.7; GRPO vs SFT control n.s. on every set |
+| D failures are one unseen wording | GRPO lr 5e-5 scores 98–99% on one unseen wording and 40–61% on the other ("Nest two string fields inside ...") |
 | DPO with gold targets as "chosen" collapses | A 2.8%, mostly invalid JSON (repeated key tokens) |
 
 **Results that are not solid yet**
 
-- GRPO lr 5e-5 is one training seed; seeds 43/44 are needed before reporting it as the headline result.
-  SFT was tried at lr 2e-5 and 2e-4 only, so an SFT control at lr 5e-5 is still missing.
-- DPO with on-policy pairs only (607 pairs) is one seed; its D score (56.8% test) is above the lr 2e-5
-  methods but below GRPO lr 5e-5 and SFT lr 2e-4.
+- DPO runs (on-policy pairs; all pairs + NLL) are one seed each. DPO + NLL fixes C (97.7%) but loses 29
+  points on B, so its result depends on the wording set.
+- Training-only wordings in RL prompts made GRPO worse (one seed): one seen wording broke (A 81%), and D
+  did not improve.
 - Qwen vs GPT-2 differs in size, pretraining, instruction tuning and tokenizer, so the gap cannot be
-  attributed to model size alone. Qwen numbers are one seed, validation only.
+  attributed to model size alone. Qwen numbers are one seed.
 
 **Questions for the team**
 
@@ -356,6 +360,72 @@ Non-n.s. cells have p<1e-5.
     lr 2e-5 GRPO and SFT on D (56.8%), but trails them on C and loses 1 point on A. It uses only the 16% of
     prompts where samples disagree.
 
+### Seeds 43/44 at lr 5e-5, lr-matched SFT control, DPO + NLL, extra wordings (2026-11-25)
+
+- **SFT control, lr 5e-5:** same rows, keys and settings as the other SFT controls (1 epoch, 242 updates).
+- **GRPO lr 5e-5, seeds 43 and 44:** the lr 5e-5 run above with `--train-seed 43/44`.
+- **DPO + NLL:** all 3,775 pairs from the DPO run above (`--pairs-file`), beta 0.5, plus 1.0 x the
+  per-token NLL of the chosen answer (RPO-style; `--nll-alpha 1.0`), batch 4, lr 2e-5, 1 epoch.
+- **Mixed wordings (`--rl-templates mixed` / `--train-templates mixed`):** each RL-split prompt uses one of
+  the 4 seen wordings or 6 new training-only wordings (`V2_RL_TEMPLATES`; never used in evaluation, no
+  4-gram overlap with the unseen wordings). Same rows and key names. GRPO lr 5e-5 and SFT control lr 5e-5.
+
+Test split, all-correct (validation in parentheses):
+
+| Run | A | B | C | D |
+|---|---|---|---|---|
+| SFT control, lr 5e-5 | 99.1 (98.1) | 93.6 (93.5) | 76.2 (75.2) | 46.9 (48.0) |
+| GRPO, lr 5e-5, seed 42 | 99.5 (98.7) | 99.5 (98.5) | 99.4 (98.7) | 69.3 (70.4) |
+| GRPO, lr 5e-5, seed 43 | 99.6 (99.0) | 99.5 (99.0) | 99.5 (98.7) | 79.1 (79.7) |
+| GRPO, lr 5e-5, seed 44 | 99.4 (98.5) | 99.4 (98.7) | 99.5 (98.5) | 74.1 (75.3) |
+| **GRPO, lr 5e-5 (mean ± sd, 3 seeds)** | **99.5 ± 0.1** | **99.5 ± 0.1** | **99.5 ± 0.1** | **74.2 ± 4.9** |
+| DPO + NLL (beta 0.5), all pairs | 99.5 (99.0) | 70.3 (71.4) | 97.7 (97.7) | 34.8 (37.4) |
+| GRPO, lr 5e-5, mixed wordings | 81.1 (78.0) | 96.0 (96.2) | 79.1 (78.0) | 70.1 (70.6) |
+| SFT control, lr 5e-5, mixed wordings | 97.3 (96.1) | 92.4 (92.8) | 71.3 (71.4) | 51.2 (52.4) |
+
+Paired on test (fixed / regressed; sign-test p):
+
+| Comparison | A | B | C | D |
+|---|---|---|---|---|
+| GRPO seed 42 vs SFT control lr 5e-5 | 16 / 6 (0.05) | 156 / 5 | 603 / 4 | 637 / 59 |
+| GRPO seed 43 vs SFT control lr 5e-5 | 16 / 3 (0.004) | 157 / 4 | 604 / 3 | 853 / 23 |
+| GRPO seed 44 vs SFT control lr 5e-5 | 17 / 9 (n.s.) | 156 / 7 | 604 / 4 | 775 / 75 |
+| DPO + NLL vs SFT control lr 5e-5 | 15 / 5 (0.04) | 2 / 602 | 560 / 6 | 46 / 358 |
+| GRPO mixed vs GRPO seed 42 | 5 / 479 | 3 / 92 | 4 / 528 | 307 / 288 (n.s.) |
+| SFT control mixed vs SFT control | 3 / 49 | 11 / 43 | 30 / 157 | 148 / 37 |
+
+Cells without a p-value have p<1e-5.
+
+Accuracy by wording (test, all-correct %):
+
+| Run | seen0 | seen1 | seen2 | seen3 | unseen0 | unseen1 |
+|---|---|---|---|---|---|---|
+| SFT full (start), D | | | | | 31 | 43 |
+| SFT control lr 5e-5, D | | | | | 74 | 20 |
+| GRPO lr 5e-5, D (seeds 42/43/44) | | | | | 99 / 98 / 99 | 40 / 61 / 49 |
+| DPO + NLL, B / D | | | | | 99 / 69 | 42 / 1 |
+| GRPO mixed, A | 100 | 22 | 100 | 100 | | |
+| GRPO mixed, D | | | | | 99 | 41 |
+| Qwen SFT pilot, D | | | | | 97 | 88 |
+
+26. **GRPO beats SFT at the same learning rate, on every seed.** Against the lr 5e-5 SFT control, all three
+    GRPO seeds gain about 6 points on B, 23 on C and 22–32 on D (p<1e-37 each), with A equal. GRPO lr 5e-5
+    is also better than the best SFT control from any lr (lr 2e-4: B 87.7, D 58.1). This replaces the
+    one-seed claim in finding 22.
+27. **D depends on the seed (69–79%), and the variance is in one wording.** Every GRPO seed solves the
+    intent-first unseen wording on held-out names (98–99%); the "Nest two string fields inside ..." wording
+    stays at 40–61%, mostly schema violations (the same wording is where Qwen drops the outer key, finding 16).
+28. **DPO + NLL no longer collapses, but overfits the seen wordings.** C reaches 97.7% (close to GRPO), A is
+    unchanged, but B drops from 93.6% to 70.3% and D to 34.8%. Almost all of the loss is on the category-first
+    unseen wording (B 42%, D 1%). The gold "chosen" answers only use seen wordings, and the NLL term trains
+    on them directly, so this looks like SFT-style overfitting to wording rather than a DPO effect.
+29. **Training-only wordings did not help D and hurt GRPO.** With mixed wordings, GRPO D stays at 70.1%
+    (n.s. vs seed 42), while one seen wording (seen1, intent first, same opening as seen0) drops to 22%: the
+    model puts the category value under the first-named key. The SFT control gets +4 on D but loses on
+    A, B and C. More varied wording in the RL prompts is not enough; the unseen1 failure needs a different fix.
+30. **Qwen SFT pilot on test:** A/B/C/D 98.3 / 98.2 / 96.6 / 92.5 (validation 97.4 / 97.3 / 95.5 / 90.8).
+    Its D failures are also mostly the unseen1 wording (88% vs 97% for unseen0).
+
 ## Qwen2.5-0.5B-Instruct on Hard v2
 
 Second model, run locally: `Qwen/Qwen2.5-0.5B-Instruct` (494M, revision `7ae55760`), the fallback model in
@@ -388,6 +458,49 @@ system prompt), and the target JSON ends with `<|im_end|>`. LoRA r=8/alpha 16/dr
 17. Consequence: with Qwen, the key-name generalization gap that motivated random-key RL nearly disappears
     after a small SFT; remaining headroom is 3–9 points (intent accuracy and one wording).
 
+### Qwen: GRPO, DPO + NLL and SFT control (Colab T4, 2026-11-25)
+
+Run with `Colab_Qwen_Hard.ipynb` (fp32, T4), same settings as the GPT-2 lr 5e-5 runs, starting from a Qwen SFT
+pilot retrained on Colab (it differs slightly from the local MPS pilot: test D 91.4 vs 92.5). RL split
+3,871 rows with random key names; one training seed each.
+
+- **GRPO lr 5e-5:** sample all-correct on RL prompts went from 62% (step 0) to 100% by step ~240, so the
+  second half of training had almost no groups with signal.
+- **DPO + NLL (beta 0.5, alpha 1):** 2,773 pairs, of which 2,151 best vs worst (on-policy) and 622 gold vs
+  worst; 1,098 prompts skipped because all 8 samples were correct. On GPT-2 84% of pairs used gold targets.
+- **SFT control lr 5e-5:** gold targets on the same rows and keys, 1 epoch.
+
+Test split, all-correct (validation in parentheses):
+
+| Run | A | B | C | D |
+|---|---|---|---|---|
+| Qwen SFT pilot (Colab) | 98.0 (97.3) | 98.1 (97.4) | 96.3 (95.2) | 91.4 (89.6) |
+| Qwen SFT control, lr 5e-5 | **99.3** (99.0) | **99.3** (99.0) | **99.3** (98.9) | **99.2** (99.0) |
+| Qwen GRPO, lr 5e-5 | 99.0 (97.8) | 99.0 (97.7) | 99.0 (98.0) | 99.1 (98.0) |
+| Qwen DPO + NLL | 98.8 (98.4) | 98.0 (98.1) | 98.9 (98.3) | 98.7 (97.9) |
+
+Paired on test (fixed / regressed; sign-test p):
+
+| Comparison | A | B | C | D |
+|---|---|---|---|---|
+| GRPO vs SFT pilot | 41 / 16 (0.001) | 40 / 17 (0.003) | 86 / 15 | 214 / 15 |
+| DPO + NLL vs SFT pilot | 40 / 21 (0.02) | 34 / 37 (n.s.) | 84 / 16 | 210 / 21 |
+| SFT control vs SFT pilot | 40 / 6 | 38 / 7 | 82 / 4 | 207 / 4 |
+| GRPO vs SFT control | 10 / 19 (n.s.) | 10 / 18 (n.s.) | 9 / 16 (n.s.) | 12 / 16 (n.s.) |
+| DPO + NLL vs SFT control | 7 / 22 (0.008) | 6 / 40 | 9 / 19 (n.s.) | 8 / 22 (0.02) |
+
+Cells without a p-value have p<1e-5.
+
+31. **On Qwen, every method closes the D gap.** The unseen1 wording goes from 86.3% (SFT pilot) to 99%
+    after GRPO, DPO + NLL or SFT control; the pilot's 145 invalid-JSON and 42 schema failures on D disappear.
+    The remaining errors (about 1%) are almost all wrong intent labels, which none of the methods fixes.
+32. **GRPO is not better than SFT on Qwen.** GRPO and the lr-matched SFT control differ by 0.1–0.3 points
+    (n.s. on every set). The RL task was too easy for Qwen: samples were all correct after half of training.
+    On GPT-2 the same comparison gave GRPO +23 (C) and +27 (D). RL's advantage shows up where the SFT model
+    has a systematic failure that sampling can still find correct answers for.
+33. **DPO + NLL does not lose B/D on Qwen**, unlike GPT-2 (finding 28). The difference matches the pair mix:
+    78% of Qwen pairs are on-policy, against 16% on GPT-2. It is still slightly below SFT control on A, B, D.
+
 ## Next steps (proposed)
 
 - Adopt v2 (or a variant) as the team's Hard definition; C/D give RL methods measurable headroom on top of
@@ -395,10 +508,9 @@ system prompt), and the target JSON ends with `<|im_end|>`. LoRA r=8/alpha 16/dr
 - Done 2026-11-24: seeds 43/44, budget-matched control, test-split evaluation (see "Seeds 43/44,
   budget-matched control, and test split").
 - Done 2026-11-24: GRPO lr sweep and DPO (see "GRPO lr sweep and DPO on random keys").
-- Seeds 43/44 for GRPO lr 5e-5, and an SFT control at lr 5e-5, before reporting GRPO lr 5e-5 as the
-  headline result.
-- DPO with an NLL term on the chosen answer (or beta 0.5) on all 3,775 pairs, so DPO uses as much data as
-  GRPO and SFT.
-- Qwen: GRPO from the Qwen SFT pilot (needs `grpo_utils.completion_token_logps` generalized beyond GPT-2), and
-  evaluate final models on the test split.
-- Mix random-key prompts with both seen and unseen-style wordings to avoid the B/D forgetting.
+- Done 2026-11-25: GRPO lr 5e-5 seeds 43/44, SFT control at lr 5e-5, DPO + NLL, mixed wordings (see
+  "Seeds 43/44 at lr 5e-5, ...").
+- Done 2026-11-25: Qwen GRPO, SFT control and DPO + NLL on Colab (see "Qwen: GRPO, DPO + NLL and SFT control").
+- DPO + NLL with on-policy chosen answers (best sample instead of gold), or a smaller NLL weight, to see
+  whether the B/D loss comes from the gold targets.
+- Look at why the unseen1 wording fails on held-out names (output examples by key name).
