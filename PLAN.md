@@ -60,7 +60,7 @@ Data: 26,872 rows, 27 intents, at the pinned revision `430d1a89`.
 | --- | --- | --- | --- | --- |
 | GPT-2 | Done (0%) | Pilot done (53.41%); full SFT reported by Yueheng (99.1%) | Pilot done (best +0.30 pp) | Pilot done (best +0.89 pp) |
 | Gemma 4 E4B | Done (85.37%) | Full, 1 epoch, done (99.89%) | Not planned (no headroom) | Not planned (no headroom) |
-| Gemma 4 E2B | To do | To do (full, 1 epoch) | Not planned | Not planned |
+| Gemma 4 E2B | Done (78.23%) | Full, 1 epoch, done (99.74%) | Not planned (no headroom) | Not planned (no headroom) |
 
 Yueheng's Hard variant (per-example key names, with held-out and random key names) is an additional GPT-2/Qwen study. GPT-2 SFT saturates the seen key names, and the held-out names leave measurable headroom for RL. See [yuehengshi/README.md](yuehengshi/README.md).
 
@@ -114,11 +114,13 @@ Rules:
 
 ## 6. To do
 
-- [ ] E2B zero-shot baseline and full SFT on Bitext (Colab).
-- [ ] MASSIVE dev: zero-shot and Bitext SFT adapter, for E4B and E2B (Colab).
-- [ ] Regenerate `data/splits/massive_en_v1/manifest.json` with the training pools.
+- [x] E2B zero-shot baseline and full SFT on Bitext (Colab).
+- [x] MASSIVE dev: zero-shot and Bitext SFT adapter for E2B (Colab).
+- [ ] MASSIVE dev: zero-shot and Bitext SFT adapter for E4B (Colab).
+- [x] Regenerate `data/splits/massive_en_v1/manifest.json` with the training pools.
 - [ ] MASSIVE SFT control trainer (`utils/gemma_sft.py` on a MASSIVE pool).
-- [ ] Gemma DPO on MASSIVE (`train/dpo/Gemma4/`).
+- [x] Gemma DPO on MASSIVE: trainer `utils/gemma_dpo.py`, E2B notebook in `train/dpo/Gemma4_E2B/`.
+- [ ] Run E2B DPO on Colab and tune beta and the learning rate on dev.
 - [ ] Gemma GRPO on MASSIVE (`train/grpo/Gemma4/`).
 - [ ] Decide on PPO.
 - [ ] Freeze configurations, then evaluate on MASSIVE test (and Bitext test for the Bitext models).

@@ -55,7 +55,7 @@ python -m utils.gemma_baseline --model e2b --prepare-sample
 - Runs resume from `predictions.jsonl`. To stop after the current batch, create a `PAUSE` file in the output folder. Package versions and the GPU are recorded per session in `environment.json`. Changing the batch size, revision, or chat template requires a new output folder.
 - `--adapter-dir` evaluates a LoRA adapter with the same decoding and records the adapter's hashes in `run_config.json`. The SFT trainer and the MASSIVE runner evaluate adapters this way.
 
-Results: E4B scored 85.37% all correct. E2B has not been run yet.
+Results: E4B scored 85.37% all correct and E2B 78.23%.
 
 ## MASSIVE en-US (`Gemma4_MASSIVE/`, Colab)
 
@@ -83,7 +83,7 @@ MASSIVE uses the same task as Bitext with a different label list:
   - `preference`: DPO.
   - `rl`: GRPO.
 - Before the split, `build_pools` drops two kinds of train rows: rows whose message also appears in dev or test (33 rows), and message groups whose copies carry different intents. `load_pool(name)` rebuilds a pool and checks it against the manifest.
-- The tracked manifest does not contain the pools yet. Regenerate it with `python -m utils.massive_utils`.
+- The tracked manifest records the pools: `sft` 5,734 rows, `preference` 2,879, and `rl` 2,860. Regenerate it with `python -m utils.massive_utils`.
 
 ### Running
 
@@ -109,4 +109,13 @@ python -m utils.massive_baseline --model e4b --split dev --adapter-dir train/sft
 
 By default, outputs go to the git-ignored `baseline/Gemma4_MASSIVE/outputs/`.
 
-No MASSIVE results exist yet.
+### Results
+
+Gemma 4 E2B on MASSIVE dev (2,033 messages), 2026-11-24, Colab:
+
+| Run | JSON valid | Schema | Category | Intent | All correct |
+| --- | --- | --- | --- | --- | --- |
+| Zero-shot (`gemma4_e2b_base_dev`) | 100.00% | 97.44% | 74.72% | 65.72% | 62.91% |
+| Bitext SFT adapter (`gemma4_e2b_sft_full_1ep_dev`) | 100.00% | 99.41% | 78.60% | 68.27% | 67.98% |
+
+Of the 651 SFT-adapter errors, 639 are wrong labels and 12 are schema violations, so DPO and GRPO mainly have to fix label choice. The outputs are on Drive under `outputs/massive/`. E4B has not been run on MASSIVE yet.

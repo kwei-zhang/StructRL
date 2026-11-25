@@ -15,7 +15,7 @@ The design, the reward, and the to-do list are in [PLAN.md](PLAN.md).
 | --- | --- |
 | `baseline/<Model>/` | Baseline notebooks: zero-shot on Bitext, and the MASSIVE starting points for DPO/GRPO (`Gemma4_MASSIVE/`). See [baseline/README.md](baseline/README.md) |
 | `train/<method>/<Model>/` | Training notebooks and entry points for each method (`sft`, `dpo`, `grpo`; `ppo` later); see [train/README.md](train/README.md) |
-| `utils/` | Shared code: prompts and strict scorer (`baseline_utils`), data splits (`data_utils`), GPT-2 SFT/DPO/GRPO (`sft_utils`, `dpo_utils`, `grpo_utils`), the Gemma 4 runner and SFT trainer (`gemma_baseline`, `gemma_sft`), and MASSIVE loading and runner (`massive_utils`, `massive_baseline`) |
+| `utils/` | Shared code: prompts and strict scorer (`baseline_utils`), data splits (`data_utils`), GPT-2 SFT/DPO/GRPO (`sft_utils`, `dpo_utils`, `grpo_utils`), the Gemma 4 runner, SFT trainer, and MASSIVE DPO trainer (`gemma_baseline`, `gemma_sft`, `gemma_dpo`), and MASSIVE loading and runner (`massive_utils`, `massive_baseline`) |
 | `data/splits/` | Tracked split manifests. Raw data is downloaded into the git-ignored `data/raw/` |
 | `yuehengshi/` | Yueheng's own work: a Hard task variant, Qwen2.5-0.5B, and random-key GRPO. See [yuehengshi/README.md](yuehengshi/README.md) |
 
@@ -45,7 +45,8 @@ In VS Code, select `.venv/bin/python` as the notebook kernel. GPT-2 weights come
 | Bitext SFT | Gemma 4 E4B / E2B | [Colab_SFT_Gemma_E4B.ipynb](train/sft/Gemma4_E4B/Colab_SFT_Gemma_E4B.ipynb) / [Colab_SFT_Gemma_E2B.ipynb](train/sft/Gemma4_E2B/Colab_SFT_Gemma_E2B.ipynb), or `python -m utils.gemma_sft --model e2b --mode full --epochs 1` |
 | Bitext DPO / GRPO | GPT-2 | [train/dpo/GPT2/run_dpo.ipynb](train/dpo/GPT2/run_dpo.ipynb) / [train/grpo/GPT2/run_grpo.ipynb](train/grpo/GPT2/run_grpo.ipynb) |
 | MASSIVE baseline (zero-shot and Bitext SFT adapter) | Gemma 4 E4B / E2B | [baseline/Gemma4_MASSIVE/Colab_MASSIVE_Gemma.ipynb](baseline/Gemma4_MASSIVE/Colab_MASSIVE_Gemma.ipynb), or `python -m utils.massive_baseline --model e4b --split dev` |
-| MASSIVE DPO / GRPO | Gemma 4 E4B / E2B | Not written yet |
+| MASSIVE DPO | Gemma 4 E2B | [train/dpo/Gemma4_E2B/Colab_DPO_Gemma_E2B.ipynb](train/dpo/Gemma4_E2B/Colab_DPO_Gemma_E2B.ipynb), or `python -m utils.gemma_dpo --model e2b --sft-adapter <best_adapter>` |
+| MASSIVE GRPO | Gemma 4 E4B / E2B | Not written yet |
 
 ## Results
 
@@ -61,16 +62,19 @@ GPT-2 runs are stored in local `outputs/` folders and Gemma runs on Google Drive
 | GPT-2 | SFT pilot → GRPO (lr 5e-6) | 100.00% | 96.39% | 83.89% | 55.19% | 54.30% |
 | Gemma 4 E4B | Zero-shot | 100.00% | 99.93% | 91.70% | 87.23% | 85.37% |
 | Gemma 4 E4B | LoRA SFT, full split, 1 epoch | 100.00% | 100.00% | 99.89% | 99.89% | 99.89% |
-| Gemma 4 E2B | Zero-shot, then SFT | — | — | — | — | Not run yet |
+| Gemma 4 E2B | Zero-shot | 100.00% | 99.89% | 91.25% | 80.87% | 78.23% |
+| Gemma 4 E2B | LoRA SFT, full split, 1 epoch | 100.00% | 100.00% | 99.89% | 99.74% | 99.74% |
 
 DPO and GRPO change the GPT-2 pilot by less than 1 point at lr 5e-6 and hurt it at higher learning rates. [train/EXPERIMENTS.md](train/EXPERIMENTS.md) lists all six runs. GPT-2 full SFT (12,869 rows) reaches 99.1% all correct; that run is reported in [yuehengshi/README.md](yuehengshi/README.md).
 
 ### MASSIVE en-US (2,033 dev messages)
 
+All correct, from the [MASSIVE runs](baseline/README.md#results). The Bitext SFT adapter starts DPO and GRPO.
+
 | Model | Zero-shot | Bitext SFT adapter | + DPO | + GRPO | SFT control |
 | --- | --- | --- | --- | --- | --- |
 | Gemma 4 E4B | Not run yet | Not run yet | Not run yet | Not run yet | Not run yet |
-| Gemma 4 E2B | Not run yet | Not run yet | Not run yet | Not run yet | Not run yet |
+| Gemma 4 E2B | 62.91% | 67.98% | Not run yet | Not run yet | Not run yet |
 
 ## Data and splits
 
