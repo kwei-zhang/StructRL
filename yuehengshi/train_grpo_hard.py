@@ -2,6 +2,11 @@
 
 Rollout prompts come from the RL split with seen wording templates only; evaluation uses the
 same 2,687 validation messages with seen and unseen templates (greedy decoding, as for SFT).
+
+Ablations (same sampling, KL term and step count as GRPO):
+  --reward binary    reward 1 for a fully correct answer, 0 otherwise (default: shaped 0.1/0.2/0.7)
+  --advantage rft    online rejection-sampling fine-tuning: train only on fully correct samples
+                     (no baseline, no negative samples); see grpo_utils.rft_advantages
 """
 
 import argparse
@@ -19,7 +24,7 @@ os.environ.setdefault("HF_HOME", str(ROOT / ".cache" / "huggingface"))
 import torch
 
 import utils.sft_utils as sft
-from yuehengshi.grpo_utils import group_advantages, grpo_step, rollout
+from yuehengshi.grpo_utils import group_advantages, grpo_step, rft_advantages, rollout
 from yuehengshi import models
 from yuehengshi.hard_task import eval_sets, hard_examples_from_rows, protocol_version, score_hard_output
 from utils.sft_utils import (
@@ -49,6 +54,11 @@ def parse_args():
     p.add_argument("--max-new-tokens", type=int, default=48)
     p.add_argument("--lr", type=float, default=2e-5)
     p.add_argument("--beta", type=float, default=0.01)
+    p.add_argument("--reward", choices=("shaped", "binary"), default="shaped",
+                   help="shaped = 0.1 valid JSON + 0.2 schema + 0.7 label accuracy; binary = 1 if fully correct")
+    p.add_argument("--advantage", choices=("group", "rft"), default="group",
+                   help="group = GRPO (reward - group mean) / group std; rft = only fully correct samples")
+    p.add_argument("--device", default="auto", help="auto, cpu, mps or cuda")
     p.add_argument("--micro-batch", type=int, default=16)
     p.add_argument("--eval-every", type=int, default=16)
     p.add_argument("--val-subset-size", type=int, default=256)
@@ -71,7 +81,7 @@ def subset_eval(model, tokenizer, samples, taxonomy, device):
 def main():
     args = parse_args()
     set_seed(args.seed if args.train_seed is None else args.train_seed)
-    device = resolve_device("auto")
+    device = resolve_device(args.device)
     out = args.output_dir or ROOT / "yuehengshi" / "outputs" / (args.run_name or "gpt2_grpo_hard_pilot")
     out.mkdir(parents=True, exist_ok=True)
 
@@ -99,8 +109,9 @@ def main():
     steps = len(rl_examples) // args.prompts_per_step
     if args.max_steps:
         steps = min(steps, args.max_steps)
-    print(f"GRPO | device={device} | prompts={len(rl_examples)} | steps={steps} | "
-          f"B={args.prompts_per_step} G={args.group_size} lr={args.lr} beta={args.beta}", flush=True)
+    print(f"{'RFT' if args.advantage == 'rft' else 'GRPO'} | device={device} | prompts={len(rl_examples)} | "
+          f"steps={steps} | B={args.prompts_per_step} G={args.group_size} lr={args.lr} beta={args.beta} | "
+          f"reward={args.reward}", flush=True)
 
     history = [{"step": 0, **subset_eval(policy, tokenizer, val_subset, taxonomy, device)}]
     print("step 0 val_subset", history[-1], flush=True)
@@ -112,8 +123,14 @@ def main():
                         temperature=args.temperature, max_new_tokens=args.max_new_tokens)
         targets = [ex["target"] for ex in chunk for _ in range(args.group_size)]
         scores = [score_hard_output(text, target, taxonomy) for text, target in zip(batch["texts"], targets)]
-        rewards = torch.tensor([s["reward"] for s in scores], dtype=torch.float32, device=device)
+        correct = torch.tensor([float(s["all_correct"]) for s in scores], dtype=torch.float32, device=device)
+        if args.reward == "binary":
+            rewards = correct
+        else:
+            rewards = torch.tensor([s["reward"] for s in scores], dtype=torch.float32, device=device)
         advantages, has_signal = group_advantages(rewards, args.group_size)
+        if args.advantage == "rft":
+            advantages = rft_advantages(correct)
         stats = grpo_step(policy, reference, optimizer, batch, advantages, beta=args.beta,
                           micro_batch=args.micro_batch)
         record = {
@@ -121,6 +138,7 @@ def main():
             "mean_reward": rewards.mean().item(),
             "sample_all_correct": sum(s["all_correct"] for s in scores) / len(scores),
             "groups_with_signal": has_signal.float().mean().item(),
+            "groups_with_correct": correct.view(-1, args.group_size).amax(dim=1).mean().item(),
             "mean_completion_tokens": batch["completion_mask"].sum(dim=1).float().mean().item(),
             **stats,
             "seconds": round(time.perf_counter() - tick, 1),
@@ -153,7 +171,8 @@ def main():
             print(name, json.dumps(metrics["rates"]), "reward", round(metrics["mean_reward"], 4), flush=True)
 
     write_json(out / "summary.json", {
-        "protocol": protocol_version(args.version), "method": "grpo", "device": str(device),
+        "protocol": protocol_version(args.version), "method": "rft" if args.advantage == "rft" else "grpo",
+        "device": str(device),
         "sft_adapter": str(args.sft_adapter), "config": {k: str(v) for k, v in vars(args).items()},
         "rl_source_ids": [ex["source_id"] for ex in rl_examples], "steps": steps,
         "val_subset_history": history, **results,

@@ -49,6 +49,19 @@ def group_advantages(rewards, group_size, eps=1e-4):
     return adv.view(-1), has_signal
 
 
+def rft_advantages(correct):
+    """Online rejection-sampling fine-tuning (RFT): learn only from the policy's own fully correct samples.
+
+    Each of the k correct samples in the rollout batch gets weight n/k, every other sample 0, so with
+    grpo_step's sum/n reduction the loss is the mean token-NLL over the kept samples (SFT on own correct
+    outputs). No baseline and no negative samples; groups where all samples are correct still train.
+    """
+    k = correct.sum()
+    if k == 0:
+        return torch.zeros_like(correct)
+    return correct * (correct.numel() / k)
+
+
 def completion_token_logps(model, prompt_ids, prompt_mask, completion_ids, completion_mask):
     """Per-token log-probs of the completion, applying lm_head only on completion positions."""
     input_ids = torch.cat([prompt_ids, completion_ids], dim=1)
