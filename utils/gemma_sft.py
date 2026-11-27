@@ -1,7 +1,8 @@
-"""LoRA SFT for Gemma 4 E4B or E2B (bfloat16, CUDA), evaluated with the Gemma 4 baseline runner.
+"""LoRA SFT for Gemma 4 E4B or E2B, or Gemma 3 1B (bfloat16, CUDA), evaluated with the shared baseline runner.
 
 Training uses the same chat-template prompt as the baseline and supervises only the
-target JSON plus the terminal <turn|> token. The best epoch is chosen on the first
+target JSON plus the model's end-of-turn token (<turn|> for Gemma 4, <end_of_turn> for
+Gemma 3). The best epoch is chosen on the first
 256 validation examples; the saved adapter is then evaluated on the full 2,687-example
 validation set by utils/gemma_baseline.py with identical decoding.
 Choose the model with --model (e4b by default) or SFTConfig.for_model(name, ...).
@@ -22,14 +23,11 @@ from utils.baseline_utils import score_output, summarize, write_json
 from utils.data_utils import DEFAULT_SPLITS_DIR, format_sft_example, prepare_or_load_splits, select_stratified_subset
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT_ROOTS = {"e4b": ROOT / "train/sft/Gemma4_E4B/outputs", "e2b": ROOT / "train/sft/Gemma4_E2B/outputs"}
+OUTPUT_ROOTS = {key: ROOT / "train/sft" / settings["dir"] / "outputs" for key, settings in hb.MODELS.items()}
 OUTPUT_ROOT = OUTPUT_ROOTS[hb.DEFAULT_MODEL]
-END_OF_TURN = "<turn|>"
-# Attention and MLP projections of the text decoder only; vision and audio towers stay frozen.
-LORA_TARGET_MODULES = (
-    r"model\.language_model\.layers\.\d+\."
-    r"(self_attn\.(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))"
-)
+# Gemma 4 defaults; SFTConfig.for_model and train() use the chosen model's own settings.
+END_OF_TURN = hb.GEMMA4_FAMILY["end_of_turn"]
+LORA_TARGET_MODULES = hb.GEMMA4_FAMILY["lora_target_modules"]
 
 
 @dataclass
@@ -58,13 +56,14 @@ class SFTConfig:
 
     @classmethod
     def for_model(cls, model, **overrides):
-        """Config for a model key in hb.MODELS ("e4b" or "e2b"), with its pinned revision."""
+        """Config for a model key in hb.MODELS ("e4b", "e2b", or "1b"), with its pinned revision and LoRA targets."""
         settings = hb.MODELS[model]
-        return cls(model_id=settings["model_id"], revision=settings["revision"], **overrides)
+        return cls(model_id=settings["model_id"], revision=settings["revision"],
+                   target_modules=settings["lora_target_modules"], **overrides)
 
 
 def tokenize_example(example, tokenizer, prompt_text, end_id):
-    """Mask the rendered prompt with -100; supervise target JSON tokens and <turn|>."""
+    """Mask the rendered prompt with -100; supervise target JSON tokens and the end-of-turn token."""
     prompt_ids = tokenizer(prompt_text, add_special_tokens=False)["input_ids"]
     target_ids = tokenizer(example["target_json"], add_special_tokens=False)["input_ids"]
     joined = tokenizer(prompt_text + example["target_json"], add_special_tokens=False)["input_ids"]
@@ -75,13 +74,13 @@ def tokenize_example(example, tokenizer, prompt_text, end_id):
             "source_id": example["source_id"]}
 
 
-def check_template(tokenizer, example, prompt_text):
+def check_template(tokenizer, example, prompt_text, end_of_turn=END_OF_TURN):
     """The training text must equal the chat template's own rendering of the assistant turn."""
     full = tokenizer.apply_chat_template(
         [{"role": "user", "content": example["prompt"]}, {"role": "assistant", "content": example["target_json"]}],
         tokenize=False, enable_thinking=False,
     )
-    if not full.startswith(prompt_text + example["target_json"] + END_OF_TURN):
+    if not full.startswith(prompt_text + example["target_json"] + end_of_turn):
         raise ValueError("Chat template renders the assistant turn differently from the training format")
 
 
@@ -162,16 +161,17 @@ def train(config, output_dir, sample_dir, splits_dir=DEFAULT_SPLITS_DIR, csv_pat
     val_subset = bundle["val_samples"][:config.val_subset_size]
     eval_pool, eval_name = (train_examples, "train_sanity") if config.mode == "sanity" else (val_subset, "val_subset")
 
+    end_of_turn = hb.settings_for(config.model_id)["end_of_turn"]
     tokenizer = hb.load_tokenizer(config.model_id, config.revision)
-    end_id = tokenizer.convert_tokens_to_ids(END_OF_TURN)
+    end_id = tokenizer.convert_tokens_to_ids(end_of_turn)
     prompts = hb.render_prompts(tokenizer, train_examples)
-    check_template(tokenizer, train_examples[0], prompts[0])
+    check_template(tokenizer, train_examples[0], prompts[0], end_of_turn)
     records = [tokenize_example(ex, tokenizer, text, end_id) for ex, text in zip(train_examples, prompts)]
 
     model = hb.load_model(config.model_id, config.revision)
     stop_ids = hb.stop_token_ids(model.generation_config)
     if end_id not in stop_ids:
-        raise ValueError("<turn|> is not a generation stop token; training and decoding would disagree")
+        raise ValueError(f"{end_of_turn} is not a generation stop token; training and decoding would disagree")
     if config.gradient_checkpointing:
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     model = get_peft_model(model, LoraConfig(
@@ -185,8 +185,9 @@ def train(config, output_dir, sample_dir, splits_dir=DEFAULT_SPLITS_DIR, csv_pat
 
     write_json(out / "run_config.json", {
         "model_id": config.model_id, "model_revision": config.revision, "dtype": "bfloat16",
-        "attn_implementation": hb.ATTN_IMPLEMENTATION, "val_sample_sha256": manifest["sample_sha256"],
-        "train_format": "Chat template user turn (enable_thinking=False) + target JSON + <turn|>; loss on target and <turn|> only.",
+        "attn_implementation": hb.attn_implementation(config.model_id), "val_sample_sha256": manifest["sample_sha256"],
+        "train_format": (f"Chat template user turn (enable_thinking=False) + target JSON + {end_of_turn}; "
+                         f"loss on target and {end_of_turn} only."),
         "parameter_counts": {"trainable": trainable, "total": total},
         "train_example_count": len(train_examples),
         "train_source_ids": [ex["source_id"] for ex in train_examples],
@@ -300,7 +301,7 @@ if __name__ == "__main__":
     config = SFTConfig.for_model(args.model, mode=args.mode, epochs=args.epochs, batch_size=args.batch_size,
                                  grad_accum_steps=args.grad_accum_steps, learning_rate=args.lr,
                                  gradient_checkpointing=args.gradient_checkpointing)
-    output_dir = args.output_dir or OUTPUT_ROOTS[args.model] / f"gemma4_{args.model}_sft_{args.mode}"
+    output_dir = args.output_dir or OUTPUT_ROOTS[args.model] / f"{hb.MODELS[args.model]['slug']}_sft_{args.mode}"
     train(config, output_dir, args.sample_dir)
     if not args.skip_full_val and args.mode != "sanity":
         evaluate_full(output_dir, args.sample_dir)

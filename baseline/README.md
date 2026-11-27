@@ -57,6 +57,15 @@ python -m utils.gemma_baseline --model e2b --prepare-sample
 
 Results: E4B scored 85.37% all correct and E2B 78.23%.
 
+### Gemma 3 1B (`Gemma3_1B/`, Colab)
+
+Open [Gemma3_1B/Colab_Gemma3_1B.ipynb](Gemma3_1B/Colab_Gemma3_1B.ipynb) in Colab with an L4 or A100. It runs the same steps through the same runner, with `--model 1b`, and writes to `outputs/gemma3_1b_bitext_10pct` on Drive.
+
+- Model: `google/gemma-3-1b-it` at revision `dcc83ea841ab6100d6b47a070329e1ba4cf78752`. It is gated: accept the Gemma license on Hugging Face and set an `HF_TOKEN` Colab secret. The notebook stops if the token is missing.
+- It is a text-only decoder (`Gemma3ForCausalLM`), so it loads with plain `sdpa` attention. Its turns end with `<end_of_turn>`, and generation stops at `<end_of_turn>` or `<eos>`.
+- Gemma 3 has no thinking mode. Its chat template ignores `enable_thinking=False`, so the thinking check never fires. Like Gemma 4's template, it trims the prompt, which drops the trailing newline after `Answer:`.
+- The settings that differ between model families (attention, end-of-turn token, LoRA target modules, folder names) are fields of each `MODELS` entry in `utils/gemma_baseline.py`. The Gemma 4 values are unchanged.
+
 ## MASSIVE en-US (`Gemma4_MASSIVE/`, Colab)
 
 [MASSIVE](https://huggingface.co/datasets/AmazonScience/massive) en-US is the dataset for the DPO and GRPO stage. After Bitext SFT, Gemma 4 E4B and E2B are near the ceiling on Bitext, so Bitext cannot show what DPO or GRPO add. The runs here are the starting points for that comparison: the zero-shot model, and the Bitext SFT adapter that DPO and GRPO start from.
@@ -83,12 +92,12 @@ MASSIVE uses the same task as Bitext with a different label list:
 
 ### Running
 
-Open [Gemma4_MASSIVE/Colab_MASSIVE_Gemma.ipynb](Gemma4_MASSIVE/Colab_MASSIVE_Gemma.ipynb) in Colab with an L4 or A100. The first code cell sets `MODEL`, `SPLIT` (keep `dev`), `SFT_RUN` (the Bitext SFT Drive folder, default `sft_full_1ep`), and `BRANCH`. The notebook runs these steps:
+Open [Gemma4_MASSIVE/Colab_MASSIVE_Gemma.ipynb](Gemma4_MASSIVE/Colab_MASSIVE_Gemma.ipynb) in Colab with an L4 or A100. The first code cell sets `MODEL` (`e4b`, `e2b`, or `1b` for Gemma 3 1B), `SPLIT` (keep `dev`), `SFT_RUN` (the Bitext SFT Drive folder, default `sft_full_1ep`), and `BRANCH`. The notebook runs these steps:
 
 1. Prepares the split.
 2. Runs a 32-example smoke test.
 3. Evaluates the base model.
-4. Evaluates the Bitext SFT adapter (`outputs/gemma4_<model>_<SFT_RUN>/best_adapter` on Drive).
+4. Evaluates the Bitext SFT adapter (`outputs/gemma4_<model>_<SFT_RUN>/best_adapter` on Drive, or `outputs/gemma3_1b_<SFT_RUN>/best_adapter` for Gemma 3 1B).
 5. Compares the two and breaks down the errors.
 
 Outputs go to `MyDrive/StructRL_colab/outputs/massive/`.

@@ -1,4 +1,4 @@
-"""Evaluate Gemma 4 (base or with a LoRA adapter) on MASSIVE en-US with the Bitext Medium protocol.
+"""Evaluate Gemma 4 or Gemma 3 1B (base or with a LoRA adapter) on MASSIVE en-US with the Bitext Medium protocol.
 
 Same chat template, greedy decoding, 64 new tokens, and strict scorer as the Bitext
 baseline (utils/gemma_baseline.py), which this reuses unchanged; only the
@@ -51,7 +51,7 @@ def evaluate(model="e4b", split="dev", adapter_dir=None, output_dir=None, name=N
         raise FileNotFoundError(f"Tracked manifest {mu.MANIFEST_PATH} is missing")
     model_id, revision = resolve_base(model, adapter_dir)
     run_name = name or ("base" if adapter_dir is None else Path(adapter_dir).parent.name)
-    out = Path(output_dir) if output_dir else OUTPUT_ROOT / f"gemma4_{model}_{run_name}_{split}"
+    out = Path(output_dir) if output_dir else OUTPUT_ROOT / f"{hb.MODELS[model]['slug']}_{run_name}_{split}"
     print(f"MASSIVE {split}: {len(sample)} examples, {len(manifest['taxonomy'])} scenarios -> {out}", flush=True)
     return hb.run_baseline(
         out, sample_dir, model_id=model_id, revision=revision, batch_size=batch_size,

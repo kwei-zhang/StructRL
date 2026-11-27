@@ -1,4 +1,4 @@
-"""DPO for Gemma 4 E4B or E2B on MASSIVE en-US, starting from the Bitext SFT adapter.
+"""DPO for Gemma 4 E4B or E2B, or Gemma 3 1B, on MASSIVE en-US, starting from the Bitext SFT adapter.
 
 The run has four steps. Each one writes to disk and can be resumed or skipped on a rerun.
 
@@ -42,7 +42,7 @@ from utils import massive_utils as mu
 from utils.baseline_utils import METRICS, score_output, write_json
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT_ROOTS = {"e4b": ROOT / "train/dpo/Gemma4_E4B/outputs", "e2b": ROOT / "train/dpo/Gemma4_E2B/outputs"}
+OUTPUT_ROOTS = {key: ROOT / "train/dpo" / settings["dir"] / "outputs" for key, settings in hb.MODELS.items()}
 POOL = "train"
 CANDIDATE_FIELDS = ("source_id", "group_id", "instruction", "target")
 
@@ -75,7 +75,7 @@ class DPOConfig:
 
     def run_name(self):
         suffix = f"_n{self.max_prompts}" if self.max_prompts else ""
-        return f"gemma4_{self.model}_dpo_b{self.beta:g}_lr{self.learning_rate:g}_{self.epochs}ep{suffix}"
+        return f"{hb.MODELS[self.model]['slug']}_dpo_b{self.beta:g}_lr{self.learning_rate:g}_{self.epochs}ep{suffix}"
 
 
 # --------------------------------------------------------------------------- data
@@ -495,7 +495,7 @@ def train(config, sft_adapter, candidates_dir, run_dir, sample_root=rme.SAMPLE_R
     total_updates = updates_per_epoch * config.epochs
     write_json(out / "run_config.json", {
         "model_id": model_id, "model_revision": revision, "dtype": "bfloat16",
-        "attn_implementation": hb.ATTN_IMPLEMENTATION, "method": "DPO (sigmoid loss)",
+        "attn_implementation": hb.attn_implementation(model_id), "method": "DPO (sigmoid loss)",
         "sft_adapter": str(sft_adapter), "sft_adapter_sha256": hb.adapter_fingerprint(sft_adapter),
         "reference": "Frozen Bitext SFT adapter; log-probabilities cached before the first update.",
         "reference_check": reference_check,
@@ -669,7 +669,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", choices=sorted(hb.MODELS), default="e2b")
     parser.add_argument("--sft-adapter", type=Path, required=True, help="Bitext SFT best_adapter folder")
-    parser.add_argument("--output-root", type=Path, help="Defaults to train/dpo/Gemma4_<MODEL>/outputs")
+    parser.add_argument("--output-root", type=Path, help="Defaults to train/dpo/<model dir>/outputs, e.g. Gemma4_E2B or Gemma3_1B")
     parser.add_argument("--sample-root", type=Path, default=rme.SAMPLE_ROOT)
     parser.add_argument("--sft-dev-dir", type=Path, help="MASSIVE dev run of the SFT adapter, for the paired comparison")
     parser.add_argument("--stages", default="candidates,pairs,train,eval")

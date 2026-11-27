@@ -67,6 +67,10 @@ The command-line defaults are `--mode pilot --epochs 3`.
 
 Full split, 1 epoch: E4B 99.89% all correct (2,684 / 2,687), up from 85.37% zero-shot; E2B 99.74% (2,680 / 2,687), up from 78.23%.
 
+### Gemma 3 1B (`sft/Gemma3_1B/`, Colab)
+
+Open [sft/Gemma3_1B/Colab_SFT_Gemma3_1B.ipynb](sft/Gemma3_1B/Colab_SFT_Gemma3_1B.ipynb). It uses the same trainer and settings with `--model 1b`, and writes to `outputs/gemma3_1b_sft_<mode>_<epochs>ep` on Drive. Two things follow the model rather than the code: the target JSON ends with `<end_of_turn>` instead of `<turn|>`, and LoRA targets `model.layers.N` instead of `model.language_model.layers.N` (182 modules, 6.5M trainable parameters, 0.65% of the model). The model is gated, so the notebook needs an `HF_TOKEN` Colab secret.
+
 ## DPO and GRPO
 
 ### GPT-2 on Bitext (`dpo/GPT2/`, `grpo/GPT2/`, local)
@@ -86,7 +90,7 @@ The log, [EXPERIMENTS.md](EXPERIMENTS.md), lists all six pilots, at learning rat
 
 ### Gemma 4 on MASSIVE
 
-DPO, GRPO, and PPO start from the Bitext SFT adapter and share the MASSIVE `train` pool (11,473 messages). There is no SFT on MASSIVE. See [PLAN.md](../PLAN.md) and the MASSIVE section of [baseline/README.md](../baseline/README.md). All three have E2B Colab notebooks that read the SFT adapter from `outputs/gemma4_e2b_sft_full_1ep/best_adapter` on Drive and write to `outputs/massive/<method>/`.
+DPO, GRPO, and PPO start from the Bitext SFT adapter and share the MASSIVE `train` pool (11,473 messages). There is no SFT on MASSIVE. See [PLAN.md](../PLAN.md) and the MASSIVE section of [baseline/README.md](../baseline/README.md). All three have E2B Colab notebooks that read the SFT adapter from `outputs/gemma4_e2b_sft_full_1ep/best_adapter` on Drive and write to `outputs/massive/<method>/`. Gemma 3 1B has the same three notebooks in `<method>/Gemma3_1B/`. They read `outputs/gemma3_1b_sft_full_1ep/best_adapter` and write to `outputs/massive/<method>/gemma3_1b_sft_full_1ep/`, with the same defaults, so the generation budget per arm matches E2B.
 
 E2B results on MASSIVE dev, one seed each, all correct: SFT adapter 67.98%, DPO 79.05%, PPO 81.26%, GRPO 85.05%. The details, costs, and caveats are in [RESULTS_MASSIVE_E2B.md](RESULTS_MASSIVE_E2B.md).
 

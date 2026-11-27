@@ -1,4 +1,4 @@
-"""Run the fixed Bitext validation baseline for Gemma 4 E4B or E2B with Hugging Face transformers.
+"""Run the fixed Bitext validation baseline for Gemma 4 E4B or E2B, or Gemma 3 1B, with Hugging Face transformers.
 
 Built for a CUDA GPU with bfloat16 support (Colab L4 or A100). Reuses the GPT-2
 validation sample, prompts, and strict scorer, and resumes from predictions.jsonl.
@@ -27,17 +27,38 @@ from utils.baseline_utils import (
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE_DIR = ROOT / "baseline/GPT2/outputs/gpt2_bitext_10pct"
-# Both models share the chat template, tokenizer, stop tokens, and audio tower, so the
-# same prompts, decoding, and attention settings apply. Revisions are pinned; pass
-# --revision to evaluate a different snapshot.
+# Gemma 4 (multimodal): the audio encoder has no SDPA support; it is unused for text-only prompts.
+ATTN_IMPLEMENTATION = {"text_config": "sdpa", "vision_config": "sdpa", "audio_config": "eager"}
+GEMMA4_FAMILY = {
+    "attn_implementation": ATTN_IMPLEMENTATION,
+    "end_of_turn": "<turn|>",
+    # Attention and MLP projections of the text decoder only; vision and audio towers stay frozen.
+    "lora_target_modules": (r"model\.language_model\.layers\.\d+\."
+                            r"(self_attn\.(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))"),
+}
+# Gemma 3 1B is a text-only decoder (Gemma3ForCausalLM) with its own turn markers.
+GEMMA3_TEXT_FAMILY = {
+    "attn_implementation": "sdpa",
+    "end_of_turn": "<end_of_turn>",
+    "lora_target_modules": (r"model\.layers\.\d+\."
+                            r"(self_attn\.(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))"),
+}
+# Each entry names its Drive and run-folder prefix (`slug`) and its local folder (`dir`).
+# Models in one family share the chat template, stop tokens, and attention settings.
+# Revisions are pinned; pass --revision to evaluate a different snapshot.
 MODELS = {
     # Revision checked on 2026-11-22.
     "e4b": {"model_id": "google/gemma-4-E4B-it", "revision": "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c",
-            "output_dir": ROOT / "baseline/Gemma4_E4B/outputs/gemma4_e4b_bitext_10pct"},
+            "slug": "gemma4_e4b", "dir": "Gemma4_E4B", **GEMMA4_FAMILY},
     # Revision checked on 2026-11-23.
     "e2b": {"model_id": "google/gemma-4-E2B-it", "revision": "4adf15748de9e1a0097b6274cee9c15836c41c37",
-            "output_dir": ROOT / "baseline/Gemma4_E2B/outputs/gemma4_e2b_bitext_10pct"},
+            "slug": "gemma4_e2b", "dir": "Gemma4_E2B", **GEMMA4_FAMILY},
+    # Revision checked on 2026-11-27. Gated: accept the Gemma license on Hugging Face and set HF_TOKEN.
+    "1b": {"model_id": "google/gemma-3-1b-it", "revision": "dcc83ea841ab6100d6b47a070329e1ba4cf78752",
+           "slug": "gemma3_1b", "dir": "Gemma3_1B", **GEMMA3_TEXT_FAMILY},
 }
+for _settings in MODELS.values():
+    _settings["output_dir"] = ROOT / "baseline" / _settings["dir"] / "outputs" / f"{_settings['slug']}_bitext_10pct"
 # E4B stays the default, so existing E4B runs and their run_config.json files are unchanged.
 DEFAULT_MODEL = "e4b"
 OUTPUT_DIR = MODELS[DEFAULT_MODEL]["output_dir"]
@@ -48,9 +69,20 @@ SEED = 42
 SOURCE_CSV_SHA256 = "6f81102b0100b97b8468eb04368033a23206bf1fde9d53500d5806ec1001a434"
 SAMPLE_SHA256 = "854a5c34a38a975e66d667ff1b4459f1ba92bda5944f0c366a613e9c639a9754"
 MAX_NEW_TOKENS = 64
-# The audio encoder has no SDPA support; it is unused for text-only prompts.
-ATTN_IMPLEMENTATION = {"text_config": "sdpa", "vision_config": "sdpa", "audio_config": "eager"}
+# Gemma 4 thinking markers. Gemma 3 has no thinking mode, so they never appear there.
 THINKING_MARKERS = ("<|think|>", "<|channel>", "<channel|>")
+
+
+def settings_for(model_id):
+    """The MODELS entry for a Hugging Face model id (several keys never share one id)."""
+    for settings in MODELS.values():
+        if settings["model_id"] == model_id:
+            return settings
+    raise ValueError(f"{model_id} is not in MODELS; add an entry with its attention, turn, and LoRA settings")
+
+
+def attn_implementation(model_id):
+    return settings_for(model_id)["attn_implementation"]
 
 
 def download_bitext_csv():
@@ -113,7 +145,10 @@ def prepare_sample(sample_dir, csv_path=None):
 
 
 def render_prompts(tokenizer, sample):
-    """Apply Gemma's chat template with thinking disabled; fail if thinking leaks in."""
+    """Apply the model's chat template with thinking disabled; fail if thinking leaks in.
+
+    Gemma 3 templates ignore enable_thinking, which is harmless.
+    """
     texts = [
         tokenizer.apply_chat_template(
             [{"role": "user", "content": item["prompt"]}],
@@ -163,7 +198,7 @@ def load_model(model_id=MODEL_ID, revision=MODEL_REVISION, adapter_dir=None, dev
     from transformers import AutoModelForCausalLM
     model = AutoModelForCausalLM.from_pretrained(
         model_id, revision=revision, dtype=torch.bfloat16, device_map=device_map,
-        attn_implementation=ATTN_IMPLEMENTATION,
+        attn_implementation=attn_implementation(model_id),
     )
     if adapter_dir is not None:
         from peft import PeftModel
@@ -271,7 +306,7 @@ def _run_baseline(out, sample_dir, model_id, revision, batch_size, max_examples,
         "protocol": protocol, "sample_sha256": manifest["sample_sha256"],
         "model_id": model_id, "model_revision": revision,
         "backend": "Hugging Face transformers generate()", "device": "cuda", "dtype": "bfloat16",
-        "attn_implementation": ATTN_IMPLEMENTATION, "seed": SEED, "batch_size": batch_size,
+        "attn_implementation": attn_implementation(model_id), "seed": SEED, "batch_size": batch_size,
         "padding_side": "left",
         "generation": {"max_new_tokens": MAX_NEW_TOKENS, "do_sample": False, "num_beams": 1,
                        "repetition_penalty": 1.0},

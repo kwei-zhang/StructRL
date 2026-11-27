@@ -128,6 +128,8 @@ Rules:
 - [ ] Tune the E2B DPO beta and learning rate on dev.
 - [x] Gemma GRPO and PPO on MASSIVE: trainer `utils/gemma_rl.py`, E2B notebooks in `train/grpo/Gemma4_E2B/` and `train/ppo/Gemma4_E2B/`.
 - [x] Run E2B GRPO and PPO on Colab with the same prompts and generation budget: GRPO 85.05%, PPO 81.26% all correct on dev.
+- [x] Gemma 3 1B support: `MODELS["1b"]` in `utils/gemma_baseline.py` and Colab notebooks in `baseline/Gemma3_1B/` and `train/<method>/Gemma3_1B/`.
+- [ ] Gemma 3 1B on Colab: Bitext zero-shot and full SFT, MASSIVE dev (zero-shot and SFT adapter), then DPO, GRPO, and PPO with the E2B settings.
 - [ ] Freeze configurations, then evaluate on MASSIVE test (and Bitext test for the Bitext models).
 
 ## 7. Earlier design (superseded)

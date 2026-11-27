@@ -1,4 +1,4 @@
-"""GRPO and PPO for Gemma 4 E4B or E2B on MASSIVE en-US, starting from the Bitext SFT adapter.
+"""GRPO and PPO for Gemma 4 E4B or E2B, or Gemma 3 1B, on MASSIVE en-US, starting from the Bitext SFT adapter.
 
 Both methods are online: every step samples `samples_per_prompt` completions for
 `prompts_per_step` prompts of the MASSIVE `train` pool from the current policy (pure
@@ -59,7 +59,7 @@ REFERENCE = "reference"
 
 
 def output_root(method, model):
-    return ROOT / f"train/{method}/Gemma4_{model.upper()}/outputs"
+    return ROOT / "train" / method / hb.MODELS[model]["dir"] / "outputs"
 
 
 @dataclass
@@ -112,7 +112,7 @@ class RLConfig:
     def run_name(self):
         suffix = (f"_n{self.max_prompts}" if self.max_prompts else "") + (f"_s{self.max_steps}" if self.max_steps else "")
         middle = f"b{self.beta:g}" if self.method == "grpo" else f"kl{self.kl_coef:g}"
-        return (f"gemma4_{self.model}_{self.method}_g{self.samples_per_prompt}_p{self.prompts_per_step}_{middle}"
+        return (f"{hb.MODELS[self.model]['slug']}_{self.method}_g{self.samples_per_prompt}_p{self.prompts_per_step}_{middle}"
                 f"_lr{self.learning_rate:g}_{self.epochs}ep{suffix}")
 
     def steps_per_epoch(self, prompts):
@@ -503,7 +503,7 @@ def train(config, sft_adapter, run_dir, sample_root=rme.SAMPLE_ROOT):
                             "generated_tokens": 0, "completions": 0, "optimizer_updates": 0}}
     write_json(out / "run_config.json", {
         "model_id": model_id, "model_revision": revision, "dtype": "bfloat16",
-        "attn_implementation": hb.ATTN_IMPLEMENTATION, "method": config.method.upper(),
+        "attn_implementation": hb.attn_implementation(model_id), "method": config.method.upper(),
         "sft_adapter": str(sft_adapter), "sft_adapter_sha256": hb.adapter_fingerprint(sft_adapter),
         "reference": "Frozen copy of the Bitext SFT adapter, loaded as a second adapter on the same base model.",
         "dropout_layers_disabled": dropout_layers, "trainable_policy_parameters": trainable,
@@ -685,7 +685,7 @@ if __name__ == "__main__":
     parser.add_argument("--method", choices=METHODS, required=True)
     parser.add_argument("--model", choices=sorted(hb.MODELS), default="e2b")
     parser.add_argument("--sft-adapter", type=Path, required=True, help="Bitext SFT best_adapter folder")
-    parser.add_argument("--run-dir", type=Path, help="Defaults to train/<method>/Gemma4_<MODEL>/outputs/<run name>")
+    parser.add_argument("--run-dir", type=Path, help="Defaults to train/<method>/<model dir>/outputs/<run name>, e.g. Gemma4_E2B or Gemma3_1B")
     parser.add_argument("--sample-root", type=Path, default=rme.SAMPLE_ROOT)
     parser.add_argument("--sft-dev-dir", type=Path, help="MASSIVE dev run of the SFT adapter, for the paired comparison")
     parser.add_argument("--stages", default="train,eval")
