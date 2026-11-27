@@ -13,7 +13,7 @@ The design, the reward, and the to-do list are in [PLAN.md](PLAN.md).
 
 | Path | Contents |
 | --- | --- |
-| `baseline/<Model>/` | Baseline notebooks: zero-shot on Bitext, and the MASSIVE starting points for DPO/GRPO/PPO (`Gemma4_MASSIVE/`). See [baseline/README.md](baseline/README.md) |
+| `baseline/<Model>/` | Baseline notebooks: zero-shot on Bitext, and the MASSIVE starting points for DPO/GRPO/PPO (`MASSIVE/`). See [baseline/README.md](baseline/README.md) |
 | `train/<method>/<Model>/` | Training notebooks and entry points for each method (`sft`, `dpo`, `grpo`, `ppo`); see [train/README.md](train/README.md) |
 | `utils/` | Shared code: prompts and strict scorer (`baseline_utils`), data splits (`data_utils`), GPT-2 SFT/DPO/GRPO (`sft_utils`, `dpo_utils`, `grpo_utils`), the Gemma 4 runner, SFT trainer, MASSIVE DPO trainer, and MASSIVE GRPO/PPO trainer (`gemma_baseline`, `gemma_sft`, `gemma_dpo`, `gemma_rl`), and MASSIVE loading and runner (`massive_utils`, `massive_baseline`) |
 | `data/splits/` | Tracked split manifests. Raw data is downloaded into the git-ignored `data/raw/` |
@@ -46,7 +46,7 @@ In VS Code, select `.venv/bin/python` as the notebook kernel. GPT-2 weights come
 | Bitext SFT | Gemma 4 E4B / E2B | [Colab_SFT_Gemma_E4B.ipynb](train/sft/Gemma4_E4B/Colab_SFT_Gemma_E4B.ipynb) / [Colab_SFT_Gemma_E2B.ipynb](train/sft/Gemma4_E2B/Colab_SFT_Gemma_E2B.ipynb), or `python -m utils.gemma_sft --model e2b --mode full --epochs 1` |
 | Bitext SFT | Gemma 3 1B | [Colab_SFT_Gemma3_1B.ipynb](train/sft/Gemma3_1B/Colab_SFT_Gemma3_1B.ipynb), or `python -m utils.gemma_sft --model 1b --mode full --epochs 1` |
 | Bitext DPO / GRPO | GPT-2 | [train/dpo/GPT2/run_dpo.ipynb](train/dpo/GPT2/run_dpo.ipynb) / [train/grpo/GPT2/run_grpo.ipynb](train/grpo/GPT2/run_grpo.ipynb) |
-| MASSIVE baseline (zero-shot and Bitext SFT adapter) | Gemma 4 E4B / E2B, Gemma 3 1B | [baseline/Gemma4_MASSIVE/Colab_MASSIVE_Gemma.ipynb](baseline/Gemma4_MASSIVE/Colab_MASSIVE_Gemma.ipynb), or `python -m utils.massive_baseline --model e4b --split dev` |
+| MASSIVE baseline (zero-shot and Bitext SFT adapter) | Gemma 4 E4B / E2B, Gemma 3 1B | [baseline/MASSIVE/Colab_MASSIVE.ipynb](baseline/MASSIVE/Colab_MASSIVE.ipynb), or `python -m utils.massive_baseline --model e4b --split dev` |
 | MASSIVE DPO | Gemma 4 E2B / Gemma 3 1B | [Colab_DPO_Gemma_E2B.ipynb](train/dpo/Gemma4_E2B/Colab_DPO_Gemma_E2B.ipynb) / [Colab_DPO_Gemma3_1B.ipynb](train/dpo/Gemma3_1B/Colab_DPO_Gemma3_1B.ipynb), or `python -m utils.gemma_dpo --model e2b --sft-adapter <best_adapter>` |
 | MASSIVE GRPO | Gemma 4 E2B / Gemma 3 1B | [Colab_GRPO_Gemma_E2B.ipynb](train/grpo/Gemma4_E2B/Colab_GRPO_Gemma_E2B.ipynb) / [Colab_GRPO_Gemma3_1B.ipynb](train/grpo/Gemma3_1B/Colab_GRPO_Gemma3_1B.ipynb), or `python -m utils.gemma_rl --method grpo --model e2b --sft-adapter <best_adapter>` |
 | MASSIVE PPO | Gemma 4 E2B / Gemma 3 1B | [Colab_PPO_Gemma_E2B.ipynb](train/ppo/Gemma4_E2B/Colab_PPO_Gemma_E2B.ipynb) / [Colab_PPO_Gemma3_1B.ipynb](train/ppo/Gemma3_1B/Colab_PPO_Gemma3_1B.ipynb), or `python -m utils.gemma_rl --method ppo --model e2b --sft-adapter <best_adapter>` |

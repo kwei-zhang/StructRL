@@ -19,7 +19,7 @@ from utils import gemma_baseline as hb
 from utils import massive_utils as mu
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT_ROOT = ROOT / "baseline/Gemma4_MASSIVE/outputs"
+OUTPUT_ROOT = ROOT / "baseline/MASSIVE/outputs"
 SAMPLE_ROOT = OUTPUT_ROOT / "samples"
 
 

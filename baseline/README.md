@@ -66,7 +66,7 @@ Open [Gemma3_1B/Colab_Gemma3_1B.ipynb](Gemma3_1B/Colab_Gemma3_1B.ipynb) in Colab
 - Gemma 3 has no thinking mode. Its chat template ignores `enable_thinking=False`, so the thinking check never fires. Like Gemma 4's template, it trims the prompt, which drops the trailing newline after `Answer:`.
 - The settings that differ between model families (attention, end-of-turn token, LoRA target modules, folder names) are fields of each `MODELS` entry in `utils/gemma_baseline.py`. The Gemma 4 values are unchanged.
 
-## MASSIVE en-US (`Gemma4_MASSIVE/`, Colab)
+## MASSIVE en-US (`MASSIVE/`, Colab)
 
 [MASSIVE](https://huggingface.co/datasets/AmazonScience/massive) en-US is the dataset for the DPO and GRPO stage. After Bitext SFT, Gemma 4 E4B and E2B are near the ceiling on Bitext, so Bitext cannot show what DPO or GRPO add. The runs here are the starting points for that comparison: the zero-shot model, and the Bitext SFT adapter that DPO and GRPO start from.
 
@@ -92,7 +92,7 @@ MASSIVE uses the same task as Bitext with a different label list:
 
 ### Running
 
-Open [Gemma4_MASSIVE/Colab_MASSIVE_Gemma.ipynb](Gemma4_MASSIVE/Colab_MASSIVE_Gemma.ipynb) in Colab with an L4 or A100. The first code cell sets `MODEL` (`e4b`, `e2b`, or `1b` for Gemma 3 1B), `SPLIT` (keep `dev`), `SFT_RUN` (the Bitext SFT Drive folder, default `sft_full_1ep`), and `BRANCH`. The notebook runs these steps:
+Open [MASSIVE/Colab_MASSIVE.ipynb](MASSIVE/Colab_MASSIVE.ipynb) in Colab with an L4 or A100. The first code cell sets `MODEL` (`e4b`, `e2b`, or `1b` for Gemma 3 1B), `SPLIT` (keep `dev`), `SFT_RUN` (the Bitext SFT Drive folder, default `sft_full_1ep`), and `BRANCH`. The notebook runs these steps:
 
 1. Prepares the split.
 2. Runs a 32-example smoke test.
@@ -112,7 +112,7 @@ python -m utils.massive_baseline --model e4b --split dev
 python -m utils.massive_baseline --model e4b --split dev --adapter-dir train/sft/Gemma4_E4B/outputs/gemma4_e4b_sft_full/best_adapter --name sft_full_1ep
 ```
 
-By default, outputs go to the git-ignored `baseline/Gemma4_MASSIVE/outputs/`.
+By default, outputs go to the git-ignored `baseline/MASSIVE/outputs/`.
 
 ### Results
 
