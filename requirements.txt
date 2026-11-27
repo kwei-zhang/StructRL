@@ -1,8 +1,7 @@
-# Dependencies for the baseline and LoRA SFT notebooks/scripts.
-# Gemma inference uses LM Studio's local API through the Python standard library.
+# Local environment for the GPT-2 notebooks and scripts (baseline, SFT, DPO, GRPO).
+# The Gemma 4 Colab notebooks install their own packages (transformers>=5.5, peft, accelerate).
 torch>=2.6
 transformers>=4.51,<6
 peft>=0.14
 accelerate>=0.21
 ipykernel>=6
-
