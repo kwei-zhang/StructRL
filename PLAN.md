@@ -124,9 +124,10 @@ Rules:
 - [ ] MASSIVE dev: zero-shot and Bitext SFT adapter for E4B (Colab).
 - [x] Regenerate `data/splits/massive_en_v1/manifest.json` with the shared `train` pool.
 - [x] Gemma DPO on MASSIVE: trainer `utils/gemma_dpo.py`, E2B notebook in `train/dpo/Gemma4_E2B/`.
-- [ ] Run E2B DPO on Colab and tune beta and the learning rate on dev.
+- [x] Run E2B DPO on Colab (beta 0.1, lr 1e-5): 79.05% all correct on dev. See [train/RESULTS_MASSIVE_E2B.md](train/RESULTS_MASSIVE_E2B.md).
+- [ ] Tune the E2B DPO beta and learning rate on dev.
 - [x] Gemma GRPO and PPO on MASSIVE: trainer `utils/gemma_rl.py`, E2B notebooks in `train/grpo/Gemma4_E2B/` and `train/ppo/Gemma4_E2B/`.
-- [ ] Run E2B GRPO and PPO on Colab with the same prompts and generation budget.
+- [x] Run E2B GRPO and PPO on Colab with the same prompts and generation budget: GRPO 85.05%, PPO 81.26% all correct on dev.
 - [ ] Freeze configurations, then evaluate on MASSIVE test (and Bitext test for the Bitext models).
 
 ## 7. Earlier design (superseded)

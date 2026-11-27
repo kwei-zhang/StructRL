@@ -88,6 +88,8 @@ The log, [EXPERIMENTS.md](EXPERIMENTS.md), lists all six pilots, at learning rat
 
 DPO, GRPO, and PPO start from the Bitext SFT adapter and share the MASSIVE `train` pool (11,473 messages). There is no SFT on MASSIVE. See [PLAN.md](../PLAN.md) and the MASSIVE section of [baseline/README.md](../baseline/README.md). All three have E2B Colab notebooks that read the SFT adapter from `outputs/gemma4_e2b_sft_full_1ep/best_adapter` on Drive and write to `outputs/massive/<method>/`.
 
+E2B results on MASSIVE dev, one seed each, all correct: SFT adapter 67.98%, DPO 79.05%, PPO 81.26%, GRPO 85.05%. The details, costs, and caveats are in [RESULTS_MASSIVE_E2B.md](RESULTS_MASSIVE_E2B.md).
+
 #### DPO (`dpo/Gemma4_E2B/`, Colab)
 
 Open [dpo/Gemma4_E2B/Colab_DPO_Gemma_E2B.ipynb](dpo/Gemma4_E2B/Colab_DPO_Gemma_E2B.ipynb) in Colab with an L4 or A100. It loads the E2B Bitext SFT adapter from `outputs/gemma4_e2b_sft_full_1ep/best_adapter` on Drive and writes to `outputs/massive/dpo/`. The shared trainer is [utils/gemma_dpo.py](../utils/gemma_dpo.py), which runs in four steps:
