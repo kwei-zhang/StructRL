@@ -86,7 +86,7 @@ Each run writes a timestamped folder under `outputs/`. After a run, regenerate t
 .venv/bin/python -m train.summarize_runs
 ```
 
-The log, [EXPERIMENTS.md](EXPERIMENTS.md), lists all six pilots, at learning rates 5e-6, 2e-5, and 5e-5. The best run of each method changes all correct by less than 1 point over the SFT pilot (DPO +0.30, GRPO +0.89 points at lr 5e-6).
+It writes the log to `train/EXPERIMENTS.md`, which is not tracked in git. The log lists all six pilots, at learning rates 5e-6, 2e-5, and 5e-5. The best run of each method changes all correct by less than 1 point over the SFT pilot (DPO +0.30, GRPO +0.89 points at lr 5e-6).
 
 ### Gemma 4 on MASSIVE
 

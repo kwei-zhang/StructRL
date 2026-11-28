@@ -70,7 +70,7 @@ GPT-2 runs are stored in local `outputs/` folders and Gemma runs on Google Drive
 | Gemma 3 1B | Zero-shot | 0.00% | 0.00% | 0.00% | 0.00% | 0.00% |
 | Gemma 3 1B | LoRA SFT, full split, 1 epoch | 100.00% | 100.00% | 99.89% | 99.37% | 99.33% |
 
-DPO and GRPO change the GPT-2 pilot by less than 1 point at lr 5e-6 and hurt it at higher learning rates. [train/EXPERIMENTS.md](train/EXPERIMENTS.md) lists all six runs. GPT-2 full SFT (12,869 rows) reaches 99.1% all correct; that run is reported in [yuehengshi/README.md](yuehengshi/README.md).
+DPO and GRPO change the GPT-2 pilot by less than 1 point at lr 5e-6 and hurt it at higher learning rates. `python -m train.summarize_runs` lists all six runs from the local outputs. GPT-2 full SFT (12,869 rows) reaches 99.1% all correct; that run is reported in [yuehengshi/README.md](yuehengshi/README.md).
 
 ### MASSIVE en-US (2,033 dev messages)
 
