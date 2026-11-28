@@ -86,13 +86,15 @@ Each run writes a timestamped folder under `outputs/`. After a run, regenerate t
 .venv/bin/python -m train.summarize_runs
 ```
 
-The log, [EXPERIMENTS.md](EXPERIMENTS.md), lists all six pilots, at learning rates 5e-6, 2e-5, and 5e-5. The best run of each method changes all correct by less than 1 point over the SFT pilot (DPO +0.30, GRPO +0.89 points at lr 5e-6).
+It writes the log to `train/EXPERIMENTS.md`, which is not tracked in git. The log lists all six pilots, at learning rates 5e-6, 2e-5, and 5e-5. The best run of each method changes all correct by less than 1 point over the SFT pilot (DPO +0.30, GRPO +0.89 points at lr 5e-6).
 
 ### Gemma 4 on MASSIVE
 
 DPO, GRPO, and PPO start from the Bitext SFT adapter and share the MASSIVE `train` pool (11,473 messages). There is no SFT on MASSIVE. See [PLAN.md](../PLAN.md) and the MASSIVE section of [baseline/README.md](../baseline/README.md). All three have E2B Colab notebooks that read the SFT adapter from `outputs/gemma4_e2b_sft_full_1ep/best_adapter` on Drive and write to `outputs/massive/<method>/`. Gemma 3 1B has the same three notebooks in `<method>/Gemma3_1B/`. They read `outputs/gemma3_1b_sft_full_1ep/best_adapter` and write to `outputs/massive/<method>/gemma3_1b_sft_full_1ep/`, with the same defaults, so the generation budget per arm matches E2B.
 
 E2B results on MASSIVE dev, one seed each, all correct: SFT adapter 67.98%, DPO 79.05%, PPO 81.26%, GRPO 85.05%. The details, costs, and caveats are in [RESULTS_MASSIVE_E2B.md](RESULTS_MASSIVE_E2B.md).
+
+Gemma 3 1B results on MASSIVE dev, same settings, one seed each, all correct: SFT adapter 41.66%, DPO 54.16%, PPO 56.07%, GRPO 78.50%. See [RESULTS_MASSIVE_1B.md](RESULTS_MASSIVE_1B.md).
 
 #### DPO (`dpo/Gemma4_E2B/`, Colab)
 

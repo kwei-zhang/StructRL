@@ -123,4 +123,13 @@ Gemma 4 E2B on MASSIVE dev (2,033 messages), 2026-11-24, Colab:
 | Zero-shot (`gemma4_e2b_base_dev`) | 100.00% | 97.44% | 74.72% | 65.72% | 62.91% |
 | Bitext SFT adapter (`gemma4_e2b_sft_full_1ep_dev`) | 100.00% | 99.41% | 78.60% | 68.27% | 67.98% |
 
-Of the 651 SFT-adapter errors, 639 are wrong labels and 12 are schema violations, so DPO and GRPO mainly have to fix label choice. The outputs are on Drive under `outputs/massive/`. E4B has not been run on MASSIVE yet.
+Of the 651 SFT-adapter errors, 639 are wrong labels and 12 are schema violations, so DPO and GRPO mainly have to fix label choice.
+
+Gemma 3 1B on MASSIVE dev (2,033 messages), 2026-11-27, Colab:
+
+| Run | JSON valid | Schema | Category | Intent | All correct |
+| --- | --- | --- | --- | --- | --- |
+| Zero-shot (`gemma3_1b_base_dev`) | 0.00% | 0.00% | 0.00% | 0.00% | 0.00% |
+| Bitext SFT adapter (`gemma3_1b_sft_full_1ep_dev`) | 100.00% | 78.41% | 56.52% | 42.45% | 41.66% |
+
+The zero-shot 1B model wraps its JSON in a Markdown code fence, which the strict scorer rejects. Of the 1,186 SFT-adapter errors, 747 are wrong labels and 439 are schema violations, so on 1B the RL stage also has to fix the format. The outputs are on Drive under `outputs/massive/`. E4B has not been run on MASSIVE yet.

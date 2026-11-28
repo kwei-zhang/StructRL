@@ -1,6 +1,6 @@
 # StructRL plan
 
-Updated: 2026-11-25. For how to run things and the current numbers, see [README.md](README.md).
+Updated: 2026-11-28. For how to run things and the current numbers, see [README.md](README.md).
 
 ## 1. Research question
 
@@ -61,6 +61,7 @@ Data: 26,872 rows, 27 intents, at the pinned revision `430d1a89`.
 | GPT-2 | Done (0%) | Pilot done (53.41%); full SFT reported by Yueheng (99.1%) | Pilot done (best +0.30 pp) | Pilot done (best +0.89 pp) |
 | Gemma 4 E4B | Done (85.37%) | Full, 1 epoch, done (99.89%) | Not planned (no headroom) | Not planned (no headroom) |
 | Gemma 4 E2B | Done (78.23%) | Full, 1 epoch, done (99.74%) | Not planned (no headroom) | Not planned (no headroom) |
+| Gemma 3 1B | Done (0%, code-fenced JSON) | Full, 1 epoch, done (99.33%) | Not planned (no headroom) | Not planned (no headroom) |
 
 Yueheng's Hard variant (per-example key names, with held-out and random key names) is an additional GPT-2/Qwen study. GPT-2 SFT saturates the seen key names, and the held-out names leave measurable headroom for RL. See [yuehengshi/README.md](yuehengshi/README.md).
 
@@ -129,7 +130,7 @@ Rules:
 - [x] Gemma GRPO and PPO on MASSIVE: trainer `utils/gemma_rl.py`, E2B notebooks in `train/grpo/Gemma4_E2B/` and `train/ppo/Gemma4_E2B/`.
 - [x] Run E2B GRPO and PPO on Colab with the same prompts and generation budget: GRPO 85.05%, PPO 81.26% all correct on dev.
 - [x] Gemma 3 1B support: `MODELS["1b"]` in `utils/gemma_baseline.py` and Colab notebooks in `baseline/Gemma3_1B/` and `train/<method>/Gemma3_1B/`.
-- [ ] Gemma 3 1B on Colab: Bitext zero-shot and full SFT, MASSIVE dev (zero-shot and SFT adapter), then DPO, GRPO, and PPO with the E2B settings.
+- [x] Gemma 3 1B on Colab: Bitext zero-shot (0%) and full SFT (99.33%), MASSIVE dev (zero-shot 0%, SFT adapter 41.66%), then DPO 54.16%, GRPO 78.50%, and PPO 56.07% all correct with the E2B settings. See [train/RESULTS_MASSIVE_1B.md](train/RESULTS_MASSIVE_1B.md).
 - [ ] Freeze configurations, then evaluate on MASSIVE test (and Bitext test for the Bitext models).
 
 ## 7. Earlier design (superseded)
