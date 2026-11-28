@@ -94,6 +94,8 @@ DPO, GRPO, and PPO start from the Bitext SFT adapter and share the MASSIVE `trai
 
 E2B results on MASSIVE dev, one seed each, all correct: SFT adapter 67.98%, DPO 79.05%, PPO 81.26%, GRPO 85.05%. The details, costs, and caveats are in [RESULTS_MASSIVE_E2B.md](RESULTS_MASSIVE_E2B.md).
 
+Gemma 3 1B results on MASSIVE dev, same settings, one seed each, all correct: SFT adapter 41.66%, DPO 54.16%, PPO 56.07%, GRPO 78.50%. See [RESULTS_MASSIVE_1B.md](RESULTS_MASSIVE_1B.md).
+
 #### DPO (`dpo/Gemma4_E2B/`, Colab)
 
 Open [dpo/Gemma4_E2B/Colab_DPO_Gemma_E2B.ipynb](dpo/Gemma4_E2B/Colab_DPO_Gemma_E2B.ipynb) in Colab with an L4 or A100. It loads the E2B Bitext SFT adapter from `outputs/gemma4_e2b_sft_full_1ep/best_adapter` on Drive and writes to `outputs/massive/dpo/`. The shared trainer is [utils/gemma_dpo.py](../utils/gemma_dpo.py), which runs in four steps:

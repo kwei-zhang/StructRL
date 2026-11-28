@@ -67,18 +67,20 @@ GPT-2 runs are stored in local `outputs/` folders and Gemma runs on Google Drive
 | Gemma 4 E4B | LoRA SFT, full split, 1 epoch | 100.00% | 100.00% | 99.89% | 99.89% | 99.89% |
 | Gemma 4 E2B | Zero-shot | 100.00% | 99.89% | 91.25% | 80.87% | 78.23% |
 | Gemma 4 E2B | LoRA SFT, full split, 1 epoch | 100.00% | 100.00% | 99.89% | 99.74% | 99.74% |
+| Gemma 3 1B | Zero-shot | 0.00% | 0.00% | 0.00% | 0.00% | 0.00% |
+| Gemma 3 1B | LoRA SFT, full split, 1 epoch | 100.00% | 100.00% | 99.89% | 99.37% | 99.33% |
 
 DPO and GRPO change the GPT-2 pilot by less than 1 point at lr 5e-6 and hurt it at higher learning rates. [train/EXPERIMENTS.md](train/EXPERIMENTS.md) lists all six runs. GPT-2 full SFT (12,869 rows) reaches 99.1% all correct; that run is reported in [yuehengshi/README.md](yuehengshi/README.md).
 
 ### MASSIVE en-US (2,033 dev messages)
 
-All correct, from the [MASSIVE runs](baseline/README.md#results) and [train/RESULTS_MASSIVE_E2B.md](train/RESULTS_MASSIVE_E2B.md). The Bitext SFT adapter starts DPO, GRPO, and PPO; one seed each, so the numbers are preliminary.
+All correct, from the [MASSIVE runs](baseline/README.md#results), [train/RESULTS_MASSIVE_E2B.md](train/RESULTS_MASSIVE_E2B.md), and [train/RESULTS_MASSIVE_1B.md](train/RESULTS_MASSIVE_1B.md). The Bitext SFT adapter starts DPO, GRPO, and PPO; one seed each, so the numbers are preliminary.
 
 | Model | Zero-shot | Bitext SFT adapter | + DPO | + GRPO | + PPO |
 | --- | --- | --- | --- | --- | --- |
 | Gemma 4 E4B | Not run yet | Not run yet | Not run yet | Not run yet | Not run yet |
 | Gemma 4 E2B | 62.91% | 67.98% | 79.05% | 85.05% | 81.26% |
-| Gemma 3 1B | Not run yet | Not run yet | Not run yet | Not run yet | Not run yet |
+| Gemma 3 1B | 0.00% | 41.66% | 54.16% | 78.50% | 56.07% |
 
 ## Data and splits
 
