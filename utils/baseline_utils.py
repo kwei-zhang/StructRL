@@ -175,12 +175,13 @@ def summarize(predictions, expected, generation_seconds):
     }
 
 
-def load_sample(sample_dir):
+def load_sample(sample_dir, protocol=PROTOCOL_VERSION):
+    """Load a saved sample; `protocol` defaults to Bitext Medium (MASSIVE passes its own)."""
     sample_dir = Path(sample_dir)
     sample = [json.loads(line) for line in (sample_dir / "samples.jsonl").read_text().splitlines()]
     manifest = json.loads((sample_dir / "split.json").read_text())
     digest = hashlib.sha256(json.dumps(sample, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    if digest != manifest["sample_sha256"] or manifest["protocol"] != PROTOCOL_VERSION:
+    if digest != manifest["sample_sha256"] or manifest["protocol"] != protocol:
         raise ValueError("Saved samples do not match the fixed baseline protocol")
     if len(sample) != manifest["sample_size"] or [row["source_id"] for row in sample] != manifest["selected_source_ids"]:
         raise ValueError("Saved sample order or count differs from the split manifest")
