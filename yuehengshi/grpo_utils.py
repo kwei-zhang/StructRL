@@ -62,8 +62,11 @@ def rft_advantages(correct):
     return correct * (correct.numel() / k)
 
 
-def completion_token_logps(model, prompt_ids, prompt_mask, completion_ids, completion_mask):
-    """Per-token log-probs of the completion, applying lm_head only on completion positions."""
+def completion_hidden_and_logps(model, prompt_ids, prompt_mask, completion_ids, completion_mask):
+    """Final hidden states at the positions that predict each completion token, and those tokens' log-probs.
+
+    hidden[:, t] is the state before completion token t is generated (used by the PPO value head).
+    """
     input_ids = torch.cat([prompt_ids, completion_ids], dim=1)
     attention = torch.cat([prompt_mask, completion_mask], dim=1)
     # Left-padded prompts: positions must start at 0 on the first real token, as in generate().
@@ -74,8 +77,15 @@ def completion_token_logps(model, prompt_ids, prompt_mask, completion_ids, compl
                            position_ids=position_ids, use_cache=False).last_hidden_state
     start = prompt_ids.shape[1]
     length = completion_ids.shape[1]
-    logits = lm.get_output_embeddings()(hidden[:, start - 1: start - 1 + length]).float()
-    return torch.log_softmax(logits, dim=-1).gather(-1, completion_ids.unsqueeze(-1)).squeeze(-1)
+    hidden = hidden[:, start - 1: start - 1 + length]
+    logits = lm.get_output_embeddings()(hidden).float()
+    logps = torch.log_softmax(logits, dim=-1).gather(-1, completion_ids.unsqueeze(-1)).squeeze(-1)
+    return hidden, logps, logits
+
+
+def completion_token_logps(model, prompt_ids, prompt_mask, completion_ids, completion_mask):
+    """Per-token log-probs of the completion, applying lm_head only on completion positions."""
+    return completion_hidden_and_logps(model, prompt_ids, prompt_mask, completion_ids, completion_mask)[1]
 
 
 def grpo_step(policy, reference, optimizer, batch, advantages, *, beta, micro_batch, max_grad_norm=1.0):

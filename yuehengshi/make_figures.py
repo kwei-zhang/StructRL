@@ -57,9 +57,11 @@ ABLATIONS = [
     ("DPO + NLL", "DPO, round 2", ["gpt2_dpo_hardv2_randomkeys_nll_b0.5_nogold_r2"]),
     ("DPO + NLL", "DPO, round 3", ["gpt2_dpo_hardv2_randomkeys_nll_b0.5_nogold_r3"]),
     ("DPO + NLL", "DPO, round 4", ["gpt2_dpo_hardv2_randomkeys_nll_b0.5_nogold_r4"]),
-    ("GRPO", "Online RFT (correct samples only)", ["gpt2_rft_hardv2_randomkeys_lr5e-5"]),
-    ("GRPO", "GRPO, binary reward", [G + "binary_lr5e-5"]),
+    ("GRPO", "Online RFT, correct samples only (2 seeds)", ["gpt2_rft_hardv2_randomkeys_lr5e-5",
+                                                            "gpt2_rft_hardv2_randomkeys_lr5e-5_s43"]),
+    ("GRPO", "GRPO, binary reward (2 seeds)", [G + "binary_lr5e-5", G + "binary_lr5e-5_s43"]),
     ("GRPO", "GRPO, shaped reward (3 seeds)", [G + "lr5e-5", G + "lr5e-5_s43", G + "lr5e-5_s44"]),
+    ("GRPO", "PPO, learned value head (1 seed)", ["gpt2_ppo_hardv2_randomkeys_lr5e-5"]),
 ]
 
 
@@ -172,7 +174,7 @@ def ablation_figure():
     panels = ((1, "B  seen keys, unseen wording"), (2, "C  held-out keys, seen wording"),
               (3, "D  held-out keys, unseen wording"))
     legend = {"SFT control": "SFT control (gold targets)", "DPO + NLL": "Iterative DPO + NLL (on-policy pairs)",
-              "GRPO": "Online sampling every step (RFT / GRPO)"}
+              "GRPO": "Online sampling every step (RFT / GRPO / PPO)"}
     fig, axes = plt.subplots(1, 3, figsize=(12, 4.8), sharey=True)
     ys, y = [], 0.0  # top to bottom, with a gap between families
     for i, (fam, _, _) in enumerate(rows):
@@ -200,8 +202,9 @@ def ablation_figure():
     fig.legend(loc="upper center", ncol=3, frameon=False, fontsize=8.5, bbox_to_anchor=(0.5, 1.02))
     fig.text(0.5, -0.05, "GPT-2, start = full SFT (B 99.4, C 47.4, D 37.1). All runs use the same 3,871 random-key "
              "RL-split rows. DPO rounds 2-4 resample from, and use as reference, the previous round.\n"
-             "Online RFT, binary-reward GRPO and shaped-reward GRPO share sampling, KL term and 483 steps. "
-             "Error bars: sd over 3 training seeds.", ha="center", fontsize=7.5, color=MUTED)
+             "Online RFT, GRPO and PPO sample 8 x 8 completions per step for 483 steps (PPO: 2 updates per step, "
+             "KL penalty in the reward). Error bars: sd over 2-3 training seeds.", ha="center", fontsize=7.5,
+             color=MUTED)
     fig.tight_layout(rect=(0, 0, 1, 0.94))
     fig.savefig(FIG / "ablations.png", dpi=200, bbox_inches="tight")
     plt.close(fig)

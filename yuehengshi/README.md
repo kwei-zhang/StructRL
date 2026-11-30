@@ -25,6 +25,8 @@ new tokens. All numbers below are validation numbers from one training seed unle
    in RL/SFT-control prompts (2026-11-25).
 8. What makes GRPO work (2026-11-26): two more SFT control settings, online RFT (on-policy, correct
    samples only), GRPO with a binary reward, and iterative DPO without gold pairs (rounds 2–4).
+9. PPO and second seeds (2026-11-30): PPO with a learned value head (seed 42), and seed 43 of online RFT and
+   of binary-reward GRPO.
 
 **Results that are solid** (differences of tens of points on 2,687 examples, paired tests)
 
@@ -38,9 +40,9 @@ new tokens. All numbers below are validation numbers from one training seed unle
 | GRPO vs SFT on the same random-key data, at matched lr 2e-5 (3 training seeds, **test split**) | C: GRPO 80.8% ± 2.1 vs SFT 65.3% ± 2.6 (+15.5, every seed p<1e-50); B: −4.6; D: −3.4 |
 | The C gain is not just more updates | Budget-matched SFT (2 epochs, 484 updates): C 74.5% vs GRPO 82.9% (332 / 115 fixed / regressed); D tie (46.6 vs 46.0, n.s.) |
 | Validation and test agree | Every GPT-2 Hard v2 model is within 2 points between val and test on every set |
-| **GRPO at lr 5e-5 is the best GPT-2 model on every set** (3 training seeds, test) | A/B/C/D 99.5 / 99.5 / 99.5 / 74.2 ± 4.9. Vs SFT at the same lr 5e-5 (3 seeds: 99.1 / 95.3 / 74.8 / 45.2): B +4.2, C +24.7, D +29.0 |
+| **GRPO at lr 5e-5 beats every SFT and DPO run on every set** (3 training seeds, test) | A/B/C/D 99.5 / 99.5 / 99.5 / 74.2 ± 4.9. Vs SFT at the same lr 5e-5 (3 seeds: 99.1 / 95.3 / 74.8 / 45.2): B +4.2, C +24.7, D +29.0 |
 | GRPO's gain is not an under-trained SFT control (test) | Six SFT settings (lr 2e-5 to 2e-4, 1–2 epochs): D at most 58.1; the only one that matches C (lr 2e-4, 99.3) drops B to 87.7 |
-| Negative samples are not needed: online RFT reaches GRPO's level (test, RFT one seed) | Training only on the policy's own fully correct samples: B 99.5, C 98.8, D 73.3 (GRPO seeds: D 69.3–79.1); vs SFT lr 5e-5: D 714 / 35 fixed / regressed |
+| Negative samples are not needed: online RFT reaches GRPO's level (test, 2 RFT seeds) | Training only on the policy's own fully correct samples: B 99.5, D 73.3 / 77.4 (GRPO seeds: 69.3–79.1); vs SFT lr 5e-5: D 714 / 35 and 789 / 3 fixed / regressed. C is 0.6 points below GRPO in both seeds (98.8) |
 | Iterative DPO fixes C round by round, but not D (test, one seed) | Rounds 1→4 without gold pairs: C 59.8 → 74.1 → 87.2 → 94.2 (893 / 5); D 55.3 → 54.4 (n.s.); still below GRPO on C and D after 4 rounds |
 | DPO's loss on unseen wordings comes from gold-as-chosen pairs | Without gold pairs (736 on-policy pairs): B 99.3 vs 70.3 with gold; lowering the NLL weight to 0.1 makes B/D worse, not better |
 | On Qwen, all three post-SFT methods reach about 99% on every set, and GRPO is not better than SFT | Test D: SFT pilot 91.4, SFT control 99.2, GRPO 99.0, DPO + NLL 98.7; GRPO vs SFT control n.s. on every set |
@@ -52,9 +54,11 @@ new tokens. All numbers below are validation numbers from one training seed unle
 - DPO runs are one seed each. No DPO variant matches GRPO: with gold pairs it fixes C but loses B/D, and
   without them it keeps B but fixes C much less (59.8%), because only 19% of prompts give a pair. Four
   rounds of resampling bring C to 94.2% but leave D at 54%.
-- The shaped reward may matter for D: GRPO with a binary reward (1 only if fully correct) gets D 63.1,
-  below all three shaped-reward seeds (69.3–79.1), with A/B/C equal. One seed.
-- RFT vs GRPO is one RFT seed against three GRPO seeds; RFT is 0.6 points lower on C (p<0.01 per seed).
+- PPO (one seed) has the best D of any GPT-2 model: 85.5, against 69.3–79.1 for the three GRPO seeds, from
+  the category-first wording (72% vs 40–61%). A/B are 0.4 points lower than GRPO. GRPO's D varies by 10 points
+  across seeds, and PPO also makes 2 updates per rollout batch, so this needs PPO seeds 43/44 (finding 43).
+- The shaped reward does not clearly help D. Binary-reward GRPO seed 42 got D 63.1, but seed 43 gets 73.4,
+  inside the shaped seeds' range (69.3–79.1), and fails on the other wording (finding 45).
 - Training-only wordings in RL prompts made GRPO worse (one seed): one seen wording broke (A 81%), and D
   did not improve.
 - Qwen vs GPT-2 differs in size, pretraining, instruction tuning and tokenizer, so the gap cannot be
@@ -80,6 +84,8 @@ new tokens. All numbers below are validation numbers from one training seed unle
 | `train_dpo_hard.py` | DPO on Hard: samples 8 completions per RL prompt from the SFT adapter, builds pairs, trains with `utils/dpo_utils.train_dpo` (memory-light log-probs) |
 | `Colab_Qwen_Hard.ipynb` | Colab (free T4 is enough): Qwen2.5-0.5B SFT pilot, GRPO, SFT control, DPO+NLL and test eval on Hard v2, outputs on Drive |
 | `train_grpo_hard.py` | GRPO on Hard (`--version v1/v2`, `--rl-keys seen/random`), starting from a Hard SFT adapter. Ablations: `--reward binary` (1 only if fully correct), `--advantage rft` (train only on fully correct samples) |
+| `train_ppo_hard.py` | PPO on Hard with the same rollouts, prompts, reward, lr and steps as GRPO; learned value head, GAE, clipped policy and value losses, 2 updates per step, 20 critic warm-up steps |
+| `ppo_utils.py` | PPO targets and update for the GPT-2/Qwen policy; `gae`, `make_value_head` and `ppo_targets` are imported unchanged from Kaiwei's `utils/gemma_rl.py`, so both PPO runs use the same estimator |
 | `models.py` | Model registry: GPT-2 (raw prompt) and Qwen2.5-0.5B-Instruct (chat template, LoRA on all projections) |
 | `make_figures.py` | Report figures, the main test table and the GPT-2 ablation table (`figures/`) from the saved summaries |
 | `eval_zero_shot_hard.py` | Zero-shot evaluation of a base model on all Hard eval sets |
@@ -105,6 +111,9 @@ Run from the repository root:
     --num-prompts 3871 --eval-every 48 --micro-batch 8 --lr 5e-5 --reward binary --run-name gpt2_grpo_hardv2_randomkeys_binary_lr5e-5
 .venv/bin/python yuehengshi/train_grpo_hard.py --version v2 --rl-keys random --sft-adapter yuehengshi/outputs/gpt2_sft_hardv2_full/best_adapter \
     --num-prompts 3871 --eval-every 48 --micro-batch 8 --lr 5e-5 --advantage rft --run-name gpt2_rft_hardv2_randomkeys_lr5e-5
+# PPO with the same rollouts and budget as GRPO (PPO settings as in utils/gemma_rl.py; per-token KL coef 0.01)
+.venv/bin/python yuehengshi/train_ppo_hard.py --version v2 --rl-keys random --sft-adapter yuehengshi/outputs/gpt2_sft_hardv2_full/best_adapter \
+    --num-prompts 3871 --eval-every 48 --micro-batch 8 --lr 5e-5 --run-name gpt2_ppo_hardv2_randomkeys_lr5e-5
 # DPO on random keys: sample pairs and train (pairs saved to OUT/training_pairs.jsonl; --pairs-file reuses them).
 # Sampling and training in one process can run out of MPS memory; if so, rerun with --pairs-file.
 .venv/bin/python yuehengshi/train_dpo_hard.py --sft-adapter yuehengshi/outputs/gpt2_sft_hardv2_full/best_adapter
@@ -586,7 +595,7 @@ least one correct sample rise from 60% to 99%.
     12 / 425, 1 / 284). The loss is on the category-first wording (28% vs 40–61%). This fits the reward design:
     the key-role swap is a schema violation. The shaped reward therefore scores a correctly bound answer with a
     wrong label (at least 0.3) above a swapped one (0.1), while the binary reward gives both 0.
-    A second binary seed is needed before reporting this as a result.
+    Seed 43 does not replicate this (finding 45).
 42. **Iterative DPO improves C each round but not D, and costs more than GRPO.** Resampling from the latest
     model raises the share of correct samples on RL prompts (8.8 → 36 → 66 → 86%) and C (59.8 → 94.2;
     893 / 5 vs round 1). D does not move (55.3 → 54.4, n.s.): the intent-first wording improves (59 → 79),
@@ -596,7 +605,104 @@ least one correct sample rise from 60% to 99%.
 
 Taken together: on GPT-2 the ingredients that matter are sampling from the current policy throughout training
 and a correctness signal from the reward. Negative samples and the group baseline add little (RFT ≈ GRPO).
-Partial credit for the schema may help on the hardest wording.
+Partial credit for the schema made no reliable difference once a second binary seed was run (finding 45).
+
+### PPO, and second seeds of online RFT and binary-reward GRPO (2026-11-30)
+
+GPT-2, same 3,871 random-key RL-split rows, all starting from full SFT.
+
+- **PPO (`train_ppo_hard.py`, seed 42):** GRPO's rollouts (8 prompts x 8 samples per step, temperature 1,
+  483 steps, lr 5e-5), but the advantage comes from a learned value head instead of the group mean and std:
+  an MLP on the policy's detached final hidden states, GAE (gamma 1, lambda 0.95), advantages whitened over
+  all tokens of the batch. The KL to the SFT reference is a per-token penalty in the reward (0.01). Clipped
+  policy and value losses (0.2), 2 optimizer updates per rollout batch (966 in total), and 20 critic warm-up
+  steps with the policy frozen. The PPO settings are copied from Kaiwei's Gemma PPO (`utils/gemma_rl.py`)
+  without tuning.
+- **Seed 43 of online RFT and of binary-reward GRPO**, to check findings 40 and 41.
+
+Test split, all-correct (validation in parentheses):
+
+| Run | A | B | C | D |
+|---|---|---|---|---|
+| GRPO, shaped reward, seeds 42 / 43 / 44 | 99.5 / 99.6 / 99.4 | 99.5 / 99.5 / 99.4 | 99.4 / 99.5 / 99.5 | 69.3 / 79.1 / 74.1 |
+| Online RFT, seed 43 | 99.6 (98.7) | 99.5 (98.7) | 98.8 (98.3) | 77.4 (77.2) |
+| GRPO, binary reward, seed 43 | 99.6 (98.8) | 99.6 (98.8) | 99.5 (98.7) | 73.4 (73.6) |
+| **PPO, seed 42** | 99.1 (98.3) | 99.1 (98.3) | 99.2 (98.2) | **85.5** (85.3) |
+
+Paired on test (fixed / regressed; p<1e-5 unless given):
+
+| Comparison | A | B | C | D |
+|---|---|---|---|---|
+| PPO vs GRPO seed 42 | 4 / 14 (0.03) | 4 / 14 (0.03) | 6 / 12 (n.s.) | 437 / 21 |
+| PPO vs GRPO seed 43 | 4 / 17 (0.007) | 4 / 16 (0.01) | 4 / 12 (n.s.) | 195 / 31 |
+| PPO vs GRPO seed 44 | 7 / 15 (n.s.) | 6 / 14 (n.s.) | 6 / 13 (n.s.) | 309 / 15 |
+| PPO vs online RFT seed 43 | 3 / 16 (0.004) | 4 / 16 (0.01) | 21 / 11 (n.s.) | 249 / 41 |
+| PPO vs SFT lr 5e-5 (seed 42) | 16 / 16 (n.s.) | 157 / 16 | 601 / 8 | 1,020 / 26 |
+| PPO vs iterative DPO round 4 | 8 / 16 (n.s.) | 8 / 16 (n.s.) | 141 / 12 | 811 / 10 |
+| RFT seed 43 vs GRPO seed 42 | 7 / 4 (n.s.) | 7 / 5 (n.s.) | 8 / 24 (0.007) | 289 / 81 |
+| RFT seed 43 vs GRPO seed 43 | 5 / 5 (n.s.) | 5 / 5 (n.s.) | 6 / 24 (0.001) | 56 / 100 (0.0005) |
+| RFT seed 43 vs GRPO seed 44 | 9 / 4 (n.s.) | 8 / 4 (n.s.) | 5 / 22 (0.002) | 165 / 79 |
+| RFT seed 43 vs RFT seed 42 | 4 / 3 (n.s.) | 3 / 2 (n.s.) | 14 / 13 (n.s.) | 158 / 51 |
+| Binary seed 43 vs GRPO seed 42 | 8 / 5 (n.s.) | 8 / 5 (n.s.) | 8 / 7 (n.s.) | 282 / 178 |
+| Binary seed 43 vs GRPO seed 43 | 6 / 6 (n.s.) | 6 / 5 (n.s.) | 7 / 8 (n.s.) | 92 / 240 |
+| Binary seed 43 vs GRPO seed 44 | 9 / 4 (n.s.) | 8 / 3 (n.s.) | 5 / 5 (n.s.) | 228 / 246 (n.s.) |
+| Binary seed 43 vs binary seed 42 | 7 / 1 (n.s.) | 7 / 1 (n.s.) | 7 / 2 (n.s.) | 423 / 158 |
+| Binary seed 43 vs RFT seed 43 | 1 / 1 (n.s.) | 1 / 0 (n.s.) | 18 / 1 (8e-5) | 76 / 180 |
+
+Accuracy on D by wording (test, all-correct %; intent-first unseen0 / category-first unseen1):
+
+| Run | unseen0 | unseen1 |
+|---|---|---|
+| GRPO, shaped reward (seeds 42 / 43 / 44) | 99 / 98 / 99 | 40 / 61 / 49 |
+| Online RFT (seeds 42 / 43) | 91 / 94 | 56 / 61 |
+| GRPO, binary reward (seeds 42 / 43) | 98 / 86 | 28 / 60 |
+| PPO (seed 42) | 99 | 72 |
+
+PPO during training (50-step means):
+- **Learning speed.** Samples fully correct go 26% (steps 1–50, 20 of them critic warm-up) → 53 → 66 → 77 →
+  90% (steps 201–250), then 95–97%. GRPO seed 42 is at 77% and 89% for steps 201–250 and 251–300, so PPO is
+  about 50 steps ahead from mid-training.
+- **The value head learns little beyond the batch mean.** Explained variance is −0.53 over steps 1–50,
+  0.00–0.12 for steps 51–450 and 0.23 at the end. The mean value tracks the batch's mean return (0.56 / 0.56
+  for steps 51–100, 0.95 / 0.95 for steps 401–450). In practice it is a running batch-level baseline, not a
+  per-prompt one.
+- **Clipping almost never binds.** The clip fraction is 0.1–0.3%, and the approximate KL to the rollout
+  policy is about 0, so the second update per batch stays close to on-policy.
+- **KL to the reference.** It ends at 0.43–0.45 per token (GRPO seed 42: 0.38 over its last 100 steps; both
+  are unbiased estimates of the same KL).
+- **Cost.** Training took 136 min (16.9 s per step), 1.6x GRPO, because of the extra value and reference
+  passes and the second update.
+
+43. **PPO gets the best D of any GPT-2 model (one seed).** D is 85.5, 6 points above the best of three GRPO
+    seeds (195 / 31 fixed / regressed vs seed 43) and at least 27 points above every SFT and DPO run. The gain is on
+    the category-first wording (72% vs 40–61% for GRPO), which is the key-role swap of finding 34. A and B are
+    0.4 points lower than GRPO (4 / 14–17 rows, p 0.007–0.03 against two of the three seeds), and C ties.
+    Two differences from GRPO could explain it:
+    - The baseline is batch-level, so a prompt where all 8 samples get the same reward still gets a nonzero
+      advantage when other prompts in the batch do better or worse (in GRPO it gets zero).
+    - PPO makes 2 updates per rollout batch (966 instead of 483).
+
+    GRPO's D varies by 10 points across seeds, so PPO seeds 43/44 are needed before reporting PPO > GRPO.
+44. **Online RFT replicates (finding 40 holds with two seeds).** Seed 43 gets D 77.4 (seed 42: 73.3; GRPO
+    69.3–79.1) and B 99.5. C is again 98.8, below GRPO in all six RFT / GRPO seed pairs (5–9 fixed vs 22–27
+    regressed, p<0.01 each). So the negative samples and the group baseline are worth only these 0.6–0.7 points
+    on C. Binary-reward GRPO seed 43, which does use negative samples, gets C 99.5 (18 / 1 against RFT
+    seed 43).
+45. **The binary-reward result does not replicate, so finding 41 is withdrawn.** Binary seed 43 gets D 73.4,
+    inside the shaped seeds' range: 282 / 178, 92 / 240 and 228 / 246 (n.s.) against seeds 42 / 43 / 44. Its
+    errors are on the opposite wording from seed 42: 86 / 60 (intent-first / category-first), against
+    98 / 28. Two binary seeds (63.1 and 73.4, mean 68.2) against three shaped ones (mean 74.2) cannot show that
+    partial credit helps D. The seed-to-seed spread on D (about 10 points for both rewards) is larger than the
+    difference between them.
+
+Updated summary for GPT-2:
+- **What matters:** sampling from the current policy throughout training, plus a correctness signal from the
+  reward.
+- **What adds little:**
+  - Negative samples (RFT ≈ GRPO, apart from 0.6 points on C).
+  - The partial-credit reward.
+- **Untested so far:** whether PPO's learned batch-level baseline and second update add something on the
+  hardest wording; one seed suggests they might.
 
 ### Compute cost (training only, evaluation excluded)
 
@@ -611,8 +717,9 @@ Same 3,871 RL-split rows for every method. GPT-2 on an M1 Pro (MPS), Qwen on a C
 | GPT-2 | SFT control (lr 1e-4, 1 epoch) | gold JSON | 0 | 242 | — | 10 min | 10 min |
 | GPT-2 | SFT control (lr 5e-5, 2 epochs) | gold JSON | 0 | 484 | — | 20 min | 20 min |
 | GPT-2 | Iterative DPO + NLL, no gold, 4 rounds | reward | 123,872 (4 x 30,968, once per round) | 726 | 110 min | 12 min | 123 min |
-| GPT-2 | Online RFT | reward | 30,912 (on-policy) | 483 | inside training | 84 min | 84 min |
-| GPT-2 | GRPO, binary reward | reward | 30,912 (on-policy) | 483 | inside training | 84 min | 84 min |
+| GPT-2 | Online RFT (2 seeds) | reward | 30,912 (on-policy) | 483 | inside training | 84 min | 84 min |
+| GPT-2 | GRPO, binary reward (2 seeds) | reward | 30,912 (on-policy) | 483 | inside training | 84 min | 84 min |
+| GPT-2 | PPO (learned value head) | reward | 30,912 (on-policy) | 966 (2 per batch) | inside training | 136 min | 136 min |
 | Qwen | SFT control | gold JSON | 0 | 242 | — | 19 min | 19 min |
 | Qwen | DPO + NLL | gold JSON + reward | 30,968 (once) | 694 | 46 min | 22 min | 68 min |
 | Qwen | GRPO | reward | 30,912 (on-policy) | 483 | inside training | 174 min | 174 min |
@@ -748,5 +855,8 @@ this wording breaks. Relative to the SFT control, GRPO fixes 25–51% of these r
   ablations and SFT control seeds 43/44").
 - Done 2026-11-26: what makes GRPO work (SFT control lr 1e-4 and lr 5e-5 for 2 epochs, online RFT, GRPO with a
   binary reward, iterative DPO rounds 2–4; see "What makes GRPO work").
-- Seeds 43/44 for online RFT and binary-reward GRPO, to confirm findings 40 and 41 (about 3.2 h per pair on MPS).
+- Done 2026-11-30: PPO on GPT-2 Hard v2 (seed 42) and seed 43 of online RFT and binary-reward GRPO (see "PPO,
+  and second seeds of online RFT and binary-reward GRPO").
+- PPO seeds 43/44 (about 2.5 h each on MPS, with test evaluation), to check finding 43.
+- To separate PPO's two differences from GRPO: PPO with 1 update per rollout batch, or GRPO with 2.
 - Done 2026-11-25: D failure analysis and report figures (see "Report figures, main table, and the D failure mode").
