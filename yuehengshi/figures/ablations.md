@@ -8,6 +8,7 @@
 | DPO + NLL | DPO, round 2 | 1 | 99.3 | 99.3 | 74.1 | 55.0 |
 | DPO + NLL | DPO, round 3 | 1 | 99.5 | 99.5 | 87.2 | 58.6 |
 | DPO + NLL | DPO, round 4 | 1 | 99.4 | 99.4 | 94.2 | 54.4 |
-| GRPO | Online RFT (correct samples only) | 1 | 99.5 | 99.5 | 98.8 | 73.3 |
-| GRPO | GRPO, binary reward | 1 | 99.3 | 99.3 | 99.3 | 63.1 |
+| GRPO | Online RFT, correct samples only (2 seeds) | 2 | 99.6 ± 0.0 | 99.5 ± 0.0 | 98.8 ± 0.0 | 75.3 ± 2.9 |
+| GRPO | GRPO, binary reward (2 seeds) | 2 | 99.5 ± 0.2 | 99.5 ± 0.2 | 99.4 ± 0.1 | 68.2 ± 7.3 |
 | GRPO | GRPO, shaped reward (3 seeds) | 3 | 99.5 ± 0.1 | 99.5 ± 0.1 | 99.5 ± 0.0 | 74.2 ± 4.9 |
+| GRPO | PPO, learned value head (1 seed) | 1 | 99.1 | 99.1 | 99.2 | 85.5 |
