@@ -131,3 +131,26 @@ python -m utils.gemma_rl --method grpo --model e2b --sft-adapter train/sft/Gemma
 ```
 
 `--max-prompts N` uses the same prefix of `train` as the other arms, and `--max-steps N` stops early; both get their own folder suffix.
+
+### Gemma 4 E2B on Hard v2 (`hard/Gemma4_E2B/`, Colab)
+
+Hard v2 is Yueheng's harder Bitext task ([yuehengshi/README.md](../yuehengshi/README.md)): each prompt names its own JSON keys, such as `{"ticket": {"area": "ORDER", "need": "cancel_order"}}`, and the 2,687 validation messages are scored in four sets, A–D = {seen, held-out key names} × {seen, unseen wordings}. [utils/gemma_hard.py](../utils/gemma_hard.py) runs it on Gemma with the same prompts, sets, and scorer as the GPT-2 and Qwen runs (it imports `yuehengshi/hard_task.py` unchanged) and the shared Gemma trainers:
+
+- **Zero-shot** on A–D.
+- **Hard SFT** from the base model on the `sft` split with seen key names and seen wordings (`utils/gemma_sft.py` with a Hard data hook). The best epoch is chosen on A[:256].
+- **GRPO and PPO** from the Hard SFT adapter on the 3,871 `rl` prompts with random key names (`utils/gemma_rl.py` with a Hard task; MASSIVE defaults: 8 × 8 completions per step, lr 1e-5, so 484 steps).
+- **DPO** with on-policy pairs from the Hard SFT adapter on the same prompts (`utils/gemma_dpo.py`; no gold targets).
+- **SFT control**: continued SFT of the Hard SFT adapter on the same `rl` rows and random keys with gold targets.
+
+GRPO, PPO, and DPO keep their final checkpoint, as the GPT-2 and Qwen Hard runs did, because A[:256] is the only selection set without held-out names or wordings. Every adapter is evaluated on A–D (validation, then test once settings are frozen), and post-SFT runs are compared row by row with the Hard SFT adapter on each set.
+
+Open [hard/Gemma4_E2B/Colab_Hard_Gemma_E2B.ipynb](hard/Gemma4_E2B/Colab_Hard_Gemma_E2B.ipynb) on an A100 (an L4 works with gradient checkpointing). The `RUN` switches choose the stages; every stage resumes from Drive (`outputs/hardv2/`) after a disconnect. From the project root on any CUDA machine:
+
+```bash
+python -m utils.gemma_hard zero-shot --model e2b
+python -m utils.gemma_hard sft --model e2b --mode full --epochs 1
+python -m utils.gemma_hard grpo --model e2b --sft-dir train/hard/Gemma4_E2B/outputs/gemma4_e2b_hardv2_sft_full_1ep
+python -m utils.gemma_hard eval --model e2b --run-dir <run folder> --split test --compare-to <Hard SFT folder>
+```
+
+`ppo`, `dpo`, and `sft-control` take the same `--sft-dir`. No results yet.
