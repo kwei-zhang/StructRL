@@ -1,6 +1,7 @@
 """Candidate sampling, preference selection, and GPT-2 DPO training."""
 
 import json
+import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -88,9 +89,13 @@ def dpo_loss(policy_logps, reference_logps, beta):
     return -F.logsigmoid(beta * margin), margin
 
 
-def train_dpo(policy, reference, tokenizer, pairs, *, beta, learning_rate, epochs, batch_size, seed):
-    """Optimize only the policy adapter. Cache reference scores once for the fixed pairs."""
-    if not pairs or min(beta, learning_rate, epochs, batch_size) <= 0:
+def train_dpo(policy, reference, tokenizer, pairs, *, beta, learning_rate, epochs, batch_size, seed,
+              grad_accum_steps=1):
+    """Optimize only the policy adapter. Cache reference scores once for the fixed pairs.
+
+    Each optimizer step averages `grad_accum_steps` micro-batches of `batch_size` pairs (1: one batch per step).
+    """
+    if not pairs or min(beta, learning_rate, epochs, batch_size, grad_accum_steps) <= 0:
         raise ValueError("DPO needs preference pairs and positive training settings.")
     if any(p.requires_grad for p in reference.parameters()):
         raise ValueError("The reference model must be frozen.")
@@ -113,18 +118,23 @@ def train_dpo(policy, reference, tokenizer, pairs, *, beta, learning_rate, epoch
     for epoch in range(epochs):
         order = torch.randperm(len(pairs), generator=generator)
         total_loss = 0.0
-        for indices in order.split(batch_size):
-            batch = preference_batch([pairs[i] for i in indices.tolist()], tokenizer, policy.device)
-            ref_logps = reference_scores[indices].T.reshape(-1).to(policy.device)
-            losses, _ = dpo_loss(completion_logps(policy, batch), ref_logps, beta)
-            loss = losses.mean()
-            if not torch.isfinite(loss):
-                raise FloatingPointError("Non-finite DPO loss")
+        micro_batches = order.split(batch_size)
+        for first in range(0, len(micro_batches), grad_accum_steps):
+            group = micro_batches[first:first + grad_accum_steps]
+            rows = sum(len(indices) for indices in group)
             optimizer.zero_grad(set_to_none=True)
-            loss.backward()
+            for indices in group:
+                batch = preference_batch([pairs[i] for i in indices.tolist()], tokenizer, policy.device)
+                ref_logps = reference_scores[indices].T.reshape(-1).to(policy.device)
+                losses, _ = dpo_loss(completion_logps(policy, batch), ref_logps, beta)
+                # Weight each micro-batch by its share of pairs, so the step loss is the mean over all of them.
+                loss = losses.sum() / rows
+                if not torch.isfinite(loss):
+                    raise FloatingPointError("Non-finite DPO loss")
+                loss.backward()
+                total_loss += losses.detach().sum().item()
             torch.nn.utils.clip_grad_norm_(parameters, max_norm=1.0, error_if_nonfinite=True)
             optimizer.step()
-            total_loss += losses.detach().sum().item()
         history.append({"epoch": epoch + 1, "mean_step_loss": total_loss / len(pairs)})
 
     with torch.no_grad():
@@ -137,7 +147,7 @@ def train_dpo(policy, reference, tokenizer, pairs, *, beta, learning_rate, epoch
             final_margins.append(margins.cpu())
     return {
         "history": history,
-        "optimizer_steps": epochs * ((len(pairs) + batch_size - 1) // batch_size),
+        "optimizer_steps": epochs * -(-math.ceil(len(pairs) / batch_size) // grad_accum_steps),
         "final_train_loss": torch.cat(final_losses).mean().item(),
         "positive_train_margin_rate": (torch.cat(final_margins) > 0).float().mean().item(),
         "training_seconds": perf_counter() - start,
