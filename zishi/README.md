@@ -1,16 +1,22 @@
 # GPT-2 DPO and PPO from the Bitext SFT adapter, on Bitext and MASSIVE (Zishi)
 
-Status on 2026-12-02: the code and four Colab notebooks are ready, and every path has been run end to end on a CPU with
-real GPT-2. **No Colab GPU run has been done yet**, so there are no full-scale results. The CPU checks below already
-show one important result: **GPT-2's Bitext SFT adapter does not transfer to the MASSIVE labels**, so DPO and PPO on
-MASSIVE have almost no learning signal from it.
+Status on 2026-12-02: the code and five Colab notebooks are ready, and every path has been run end to end on a CPU with
+real GPT-2. **No Colab GPU run of DPO or PPO has been done yet**, so there are no full-scale DPO or PPO results. The CPU
+runs below give two results:
+
+- **GPT-2's Bitext SFT adapter does not transfer to the MASSIVE labels** (0% schema compliance on MASSIVE dev), so DPO
+  and PPO on MASSIVE get no learning signal from it.
+- **A small MASSIVE SFT fixes the starting point.** Continuing the Bitext pilot adapter on 1,080 MASSIVE messages gives
+  **49.04% all correct on all 2,033 dev messages** (97.2% schema compliance), and 30 of 32 sampled prompts then have a
+  reward spread. The MASSIVE DPO and PPO notebooks now start from this adapter.
 
 ## Questions
 
 1. **Bitext:** do DPO and PPO improve the GPT-2 SFT pilot (53.41% all correct) when they use the full `preference` and
    `rl` splits? The earlier GPT-2 DPO and GRPO pilots used 200 prompts each and moved all correct by less than 1 point.
-2. **MASSIVE:** starting from the GPT-2 Bitext SFT adapter, do DPO and PPO on MASSIVE improve it, as they did for
-   Gemma 4 E2B (SFT adapter 67.98% → DPO 79.05%, PPO 81.26%) and Gemma 3 1B (41.66% → 54.16%, 56.07%)?
+2. **MASSIVE:** starting from a GPT-2 SFT adapter, do DPO and PPO on MASSIVE improve it, as they did for Gemma 4 E2B
+   (SFT adapter 67.98% → DPO 79.05%, PPO 81.26%) and Gemma 3 1B (41.66% → 54.16%, 56.07%)? GPT-2 first needs a small
+   MASSIVE SFT (experiments 2–5).
 
 ## Files
 
@@ -18,9 +24,10 @@ MASSIVE have almost no learning signal from it.
 | --- | --- |
 | [gpt2_rl.py](gpt2_rl.py) | Data, SFT reuse or training, the Bitext and MASSIVE tasks, DPO, PPO, evaluation, and the results report. Every stage resumes after a disconnect. |
 | [Colab_DPO_GPT2_Bitext.ipynb](Colab_DPO_GPT2_Bitext.ipynb), [Colab_PPO_GPT2_Bitext.ipynb](Colab_PPO_GPT2_Bitext.ipynb) | Question 1 on Colab |
-| [Colab_DPO_GPT2_MASSIVE.ipynb](Colab_DPO_GPT2_MASSIVE.ipynb), [Colab_PPO_GPT2_MASSIVE.ipynb](Colab_PPO_GPT2_MASSIVE.ipynb) | Question 2 on Colab |
+| [Colab_SFT_GPT2_MASSIVE.ipynb](Colab_SFT_GPT2_MASSIVE.ipynb) | The MASSIVE SFT alone: trains it and scores the Bitext and MASSIVE SFT adapters on all of dev |
+| [Colab_DPO_GPT2_MASSIVE.ipynb](Colab_DPO_GPT2_MASSIVE.ipynb), [Colab_PPO_GPT2_MASSIVE.ipynb](Colab_PPO_GPT2_MASSIVE.ipynb) | Question 2 on Colab (they train or reuse the MASSIVE SFT first) |
 | [check_massive_transfer.py](check_massive_transfer.py) | Scores a GPT-2 Bitext SFT adapter on MASSIVE dev and classes every predicted label as MASSIVE, Bitext, or invented |
-| [make_notebooks.py](make_notebooks.py) | Regenerates the four notebooks |
+| [make_notebooks.py](make_notebooks.py) | Regenerates the five notebooks |
 
 Outside this folder, [utils/dpo_utils.py](../utils/dpo_utils.py) `train_dpo` gained an optional `grad_accum_steps`
 argument (default 1, so the existing GPT-2 DPO notebook behaves exactly as before).
@@ -33,10 +40,10 @@ float32, so any Colab GPU works, including a T4.
 
 | | Bitext | MASSIVE |
 | --- | --- | --- |
-| Starting adapter | GPT-2 Bitext SFT pilot (1,080 rows, 3 epochs) | GPT-2 Bitext SFT, full (12,869 rows) by default, as the Gemma MASSIVE runs |
-| DPO prompts | Every distinct `preference` message | The shared MASSIVE `train` pool (11,473 messages) |
-| PPO prompts | The 3,871 `rl` rows (483 steps) | The same pool, in the first-epoch order of `utils/gemma_rl.py` (1,434 steps) |
-| Evaluation | 2,687 Bitext validation messages | 2,033 MASSIVE dev messages; the SFT adapter is scored on dev first as the reference |
+| Starting adapter | GPT-2 Bitext SFT pilot (1,080 rows, 3 epochs) | The Bitext pilot adapter continued on 1,080 MASSIVE messages (`ensure_massive_sft`; `MASSIVE_SFT_SIZE`, `None` skips it) |
+| DPO prompts | Every distinct `preference` message | The MASSIVE `train` pool without the 1,080 SFT messages (10,393) |
+| PPO prompts | The 3,871 `rl` rows (483 steps) | The same pool, in the first-epoch order of `utils/gemma_rl.py` (1,299 steps) |
+| Evaluation | 2,687 Bitext validation messages | 2,033 MASSIVE dev messages; the starting adapter is scored on dev first as the reference |
 | DPO | 8 samples per prompt at temperature 1 from the frozen SFT adapter; best vs worst distinct answer, ties dropped; beta 0.1, lr 5e-6, 1 epoch, 4 pairs per step | Same sampling; beta 0.1, lr 1e-5, 2 epochs, 4 × 4 pairs per step (the Gemma MASSIVE DPO settings) |
 | PPO | Yueheng's GPT-2 PPO (`yuehengshi/ppo_utils.py`): 8 prompts × 8 samples per step, value head, GAE, 2 clipped updates per step, 20 critic warm-up steps; lr 1e-5, KL 0.01; final checkpoint | Same PPO; lr 1e-5, KL 0.05; the checkpoint with the best dev[:256] all correct (as the Gemma GRPO and PPO runs) |
 
@@ -44,8 +51,9 @@ Each run is compared row by row with the SFT adapter: rows fixed and regressed, 
 
 ## Experiments so far (CPU, real GPT-2)
 
-These ran on a laptop CPU with small sizes, to check the code and the MASSIVE starting point. Except for experiment 1,
-the accuracy numbers are on a few dozen messages and are not results of the full method.
+These ran on a laptop CPU to check the code and the MASSIVE starting point. Experiments 1 and 4 are real SFT runs
+(experiment 4 is scored on all of MASSIVE dev); the DPO and PPO numbers in experiments 3, 5, and 6 come from a few
+dozen messages and a few steps and are not results of the full method.
 
 ### 1. The GPT-2 Bitext SFT pilot reproduces
 
@@ -97,7 +105,39 @@ GPT-2 keeps the JSON format but never takes a label from the MASSIVE list in the
 The strict reward only rises above 0.1 when both labels are MASSIVE labels. GPT-2 never samples such an answer, so DPO
 and PPO can only learn to emit valid JSON.
 
-### 4. Pipeline checks
+### 4. A small MASSIVE SFT gives a usable starting point
+
+The Bitext pilot adapter, continued on 1,080 MASSIVE `train` messages stratified by intent (`ensure_massive_sft`: the
+Bitext pilot settings, 3 epochs, lr 2e-4, 4 × 4 rows per update, the epoch with the best dev[:256] all correct; about
+23 minutes per epoch on the CPU):
+
+| Epoch | Train loss | dev[:256] JSON valid | dev[:256] all correct |
+| --- | --- | --- | --- |
+| 1 | 0.595 | 99.6% | 32.8% |
+| 2 | 0.222 | 99.2% | 49.6% |
+| 3 | 0.182 | 99.6% | **52.7%** (kept) |
+
+The kept adapter on all 2,033 MASSIVE dev messages, against the Bitext adapter it started from:
+
+| Adapter | JSON valid | Schema | Category | Intent | All correct | Mean reward |
+| --- | --- | --- | --- | --- | --- | --- |
+| Bitext pilot (dev[:64], experiment 2) | 90.6% | 0.0% | 0.0% | 0.0% | 0.0% | 0.091 |
+| + MASSIVE SFT, 1,080 messages | 99.95% | 97.2% | 68.18% | 49.09% | **49.04%** | 0.701 |
+
+Of the 2,033 messages, 979 have a wrong label, 56 a wrong schema, and 1 invalid JSON. That leaves room in both
+directions, as the Bitext pilot (53.41%) does for the Bitext runs. The intent is the harder half: 68% of categories but
+49% of intents are right.
+
+### 5. DPO and PPO now get a signal
+
+8 samples (temperature 1) for each of 32 prompts from the remaining pool, from the MASSIVE SFT adapter:
+
+- 78 of 256 samples are fully correct (30.5%), 145 have a wrong label, 32 a wrong schema, and 1 is invalid JSON.
+- 30 of 32 prompts have a reward spread among their 8 samples (PPO and GRPO learn only from those), against 0 label
+  spreads before the MASSIVE SFT.
+- DPO keeps 30 pairs. Their reward gaps are now mostly about labels: 0.9 (9 pairs), 0.7 (7), 0.35 (6), 0.2 (6).
+
+### 6. Pipeline checks
 
 All passed:
 
@@ -123,18 +163,16 @@ All passed:
 - **GPT-2 can learn to read the prompt when training requires it.** In Yueheng's Hard task every prompt names its own
   keys: GPT-2 SFT reaches about 75% on held-out key names, and GRPO about 99%.
 
-## Next step (proposed, not implemented)
+## Next steps
 
-Give GPT-2 a starting point on MASSIVE before DPO and PPO:
-
-1. A small MASSIVE SFT (for example 1,080 messages stratified by intent from the `train` pool, the size of the Bitext
-   pilot), continued from the Bitext adapter. Those messages leave the DPO and PPO pool.
-2. Score it on MASSIVE dev. If it is near 0% or near 100%, change the size: DPO and PPO need room in both directions.
-3. Run DPO and PPO on the rest of the pool and compare with that SFT adapter on dev.
-
-Before spending GPU time on the MASSIVE notebooks as they are, check the full Bitext adapter with
-`check_massive_transfer.py`. It is untested on MASSIVE, but it was trained longer on the same fixed list and is
-expected to behave like the pilot.
+1. Run [Colab_DPO_GPT2_MASSIVE.ipynb](Colab_DPO_GPT2_MASSIVE.ipynb) and [Colab_PPO_GPT2_MASSIVE.ipynb](Colab_PPO_GPT2_MASSIVE.ipynb)
+   on Colab. Both reuse the MASSIVE SFT adapter if it is already on Drive (from
+   [Colab_SFT_GPT2_MASSIVE.ipynb](Colab_SFT_GPT2_MASSIVE.ipynb) or the other notebook); the dev numbers on a GPU may
+   differ slightly from the CPU numbers above.
+2. Run the two Bitext notebooks (question 1).
+3. To make the MASSIVE comparison complete, add an **SFT control**: continue the MASSIVE SFT adapter on the gold
+   answers of the DPO/PPO prompts, so a gain from DPO or PPO can be told apart from simply training on more MASSIVE
+   messages (as in the Hard v2 runs).
 
 ## How to run on Colab
 
@@ -143,15 +181,18 @@ expected to behave like the pilot.
    `data/splits/`. Alternatively, set `CODE_SOURCE = "github"` with a `GITHUB_TOKEN` secret to clone this branch.
 2. Open one of the four notebooks (**File → Upload notebook**), pick any GPU, and **Run all**. No secrets are needed:
    GPT-2, Bitext, and MASSIVE are not gated.
-3. The first notebook to run trains the GPT-2 Bitext SFT adapter (`SFT_MODE`: `pilot` for Bitext, `full` for MASSIVE),
-   unless `outputs/gpt2/sft/gpt2_sft_medium_<mode>/` already exists on Drive. All notebooks share it.
+3. The first notebook to run trains the GPT-2 Bitext SFT adapter (`SFT_MODE = "pilot"` by default), unless
+   `outputs/gpt2/sft/gpt2_sft_medium_<mode>/` already exists on Drive. All notebooks share it. The first MASSIVE notebook
+   then trains the MASSIVE SFT (`MASSIVE_SFT_SIZE = 1080`) into `outputs/gpt2/sft/gpt2_sft_medium_<mode>_massive_n<size>/`,
+   which the other MASSIVE notebooks reuse.
 
 Outputs stay on Drive under `MyDrive/StructRL_colab/outputs/gpt2/` and are not committed:
 
 | Path | Contents |
 | --- | --- |
 | `sft/gpt2_sft_medium_<mode>/` | The SFT adapter and its Bitext validation predictions |
-| `sft_eval/<sft>/massive_dev/` | The SFT adapter on MASSIVE dev (the MASSIVE reference) |
+| `sft/gpt2_sft_medium_<mode>_massive_n<size>/` | The MASSIVE SFT adapter, its epoch history, and the source ids of its training messages |
+| `sft_eval/<sft>/massive_dev/` | A starting adapter on all of MASSIVE dev (the MASSIVE reference) |
 | `<task>/dpo/<sft>/` | Candidates, pairs, and DPO runs (`adapter/`, `eval/predictions.jsonl`, `summary.json`) |
 | `<task>/ppo/<sft>/` | PPO runs (`checkpoint/` while training, `best_adapter/` on MASSIVE, `train_log.json`, `eval/`, `summary.json`) |
 | `RESULTS_GPT2_<task>_<sft>.md` and `.json` | Every finished run of the task against its SFT adapter |

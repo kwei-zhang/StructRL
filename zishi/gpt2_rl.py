@@ -140,11 +140,19 @@ def bitext_task(bundle, sft_dir):
 
 
 def massive_task(sft_dir, root, sample_root):
-    """MASSIVE en-US: the shared `train` pool for DPO and PPO and the dev split for evaluation."""
+    """MASSIVE en-US: the shared `train` pool for DPO and PPO and the dev split for evaluation.
+
+    When `sft_dir` is a MASSIVE SFT run (`ensure_massive_sft`), its training messages leave the pool.
+    """
     dev, manifest = mu.prepare_split(rme.sample_dir_for("dev", sample_root), "dev")
     pool, taxonomy = mu.load_pool("train")
     if taxonomy != manifest["taxonomy"]:
         raise ValueError("MASSIVE train pool and dev split disagree on the labels")
+    config_path = Path(sft_dir) / "run_config.json"
+    used = set(json.loads(config_path.read_text()).get("massive_train_source_ids", [])) if config_path.exists() else set()
+    pool = [ex for ex in pool if ex["source_id"] not in used]
+    note = (f"DPO and PPO: the MASSIVE `train` pool without the {len(used):,} MASSIVE SFT messages ({len(pool):,} left)"
+            if used else "DPO and PPO: the MASSIVE `train` pool")
 
     def dpo_examples(max_prompts=None, seed=42):
         return pool[:max_prompts] if max_prompts else list(pool)   # as gemma_dpo.load_prompts
@@ -156,8 +164,50 @@ def massive_task(sft_dir, root, sample_root):
         return [prompts[i] for i in order]
 
     reference = Path(root) / "sft_eval" / Path(sft_dir).name / "massive_dev"
-    return Task("massive", taxonomy, dev, "massive_dev", dpo_examples, ppo_examples, reference, "best",
-                "DPO and PPO: the MASSIVE `train` pool")
+    return Task("massive", taxonomy, dev, "massive_dev", dpo_examples, ppo_examples, reference, "best", note)
+
+
+def massive_sft_examples(pool, size, seed=42):
+    """`size` MASSIVE training messages, stratified by intent, with targets written like the Bitext SFT targets."""
+    rows = select_stratified_subset([{**ex, "intent": ex["target"]["intent"]} for ex in pool], size, seed=seed)
+    # Bitext SFT targets use json.dumps defaults ({"category": "...", "intent": "..."}); keep that format.
+    return [{key: value for key, value in row.items() if key != "intent"}
+            | {"target_json": json.dumps(row["target"], ensure_ascii=False)} for row in rows]
+
+
+def ensure_massive_sft(bitext_sft_dir, root, sample_root, size=1080, seed=42):
+    """Continue the GPT-2 Bitext SFT adapter on `size` MASSIVE messages (the Bitext pilot settings); reused if done.
+
+    The epoch with the best MASSIVE dev[:256] all correct is kept. The run's `massive_train_source_ids` are
+    removed from the DPO and PPO pool by `massive_task`.
+    """
+    out = Path(root) / "sft" / f"{Path(bitext_sft_dir).name}_massive_n{size}"
+    if (out / "training_history.json").exists() and (out / "best_adapter" / "adapter_model.safetensors").exists():
+        print(f"MASSIVE SFT run found: {out}", flush=True)
+        return out
+    dev, manifest = mu.prepare_split(rme.sample_dir_for("dev", sample_root), "dev")
+    pool, taxonomy = mu.load_pool("train")
+    examples = massive_sft_examples(pool, size, seed)
+    # MASSIVE prompts are ~470 GPT-2 tokens, so 4 x 4 instead of the Bitext 8 x 2 (the same 16 rows per update).
+    config = su.SFTConfig(mode="pilot", device="auto", local_files_only=False,
+                          **{**SFT_SETTINGS, "seed": seed, "batch_size": 4, "grad_accum_steps": 4})
+    check_config(out / "run_config.json", {
+        "start": "GPT-2 Bitext SFT adapter", "bitext_sft_dir": Path(bitext_sft_dir).name,
+        "bitext_sft_adapter_sha256": adapter_sha(bitext_sft_dir), "size": len(examples), "config": asdict(config),
+        "selection": "dev[:256] all correct after each epoch", "target_format": "json.dumps defaults, as Bitext SFT",
+        "massive_train_source_ids": [ex["source_id"] for ex in examples]})
+    device = su.resolve_device()
+    su.set_seed(seed)
+    tokenizer = su.load_tokenizer(local_files_only=False)
+    model = load_adapter(Path(bitext_sft_dir) / "best_adapter", device, trainable=True)
+    print(f"MASSIVE SFT: {len(examples)} messages, {config.epochs} epochs, lr {config.learning_rate}, from "
+          f"{Path(bitext_sft_dir).name} | device {device}", flush=True)
+    info = su.train_lora_sft(model, tokenizer, examples, dev[:256], taxonomy, config, device, out / "best_adapter")
+    write_json(out / "training_history.json", info)
+    print(f"Best epoch {info['best_epoch']}: dev[:256] all correct "
+          f"{info['history'][info['best_epoch'] - 1]['rates']['all_correct']:.1%}", flush=True)
+    del model
+    return out
 
 
 def ensure_reference(task, sft_dir, batch_size=32):
