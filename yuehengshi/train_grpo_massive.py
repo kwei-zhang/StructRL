@@ -159,7 +159,8 @@ def main():
             "schema_compliant": sum(s["schema_compliant"] for s in scores) / n,
             "intent_correct": sum(s["intent_correct"] for s in scores) / n,
             "sample_all_correct": sum(s["all_correct"] for s in scores) / n,
-            "zero_variance_group_rate": (stds == 0).float().mean().item(),
+            # float32 std of 8 equal rewards is ~1e-8, not 0
+            "zero_variance_group_rate": (stds < 1e-6).float().mean().item(),
             "mean_completion_tokens": batch["completion_mask"].sum(dim=1).float().mean().item(),
             "lr": scheduler.get_last_lr()[0],
             **stats,
@@ -172,6 +173,8 @@ def main():
                   f"kl={record['kl']:.4f} | {record['seconds']}s", flush=True)
         if step % config.eval_every == 0 or step == steps:
             run_eval(step)
+            # keep the log on disk so a cut-off run (e.g. Colab) still has it
+            write_json(out / "train_log.json", {"steps": log, "dev_subset_history": history, "best_step": best["step"]})
         if device.type == "mps":
             torch.mps.empty_cache()
 
