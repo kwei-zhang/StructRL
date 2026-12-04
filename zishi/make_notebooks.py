@@ -60,11 +60,11 @@ md(f"""
 
 {sft_text}If `outputs/gpt2/sft/gpt2_sft_medium_<mode>/` already holds a finished GPT-2 SFT run on Drive it is reused (all GPT-2 notebooks share it); otherwise this notebook trains it first with the `train/sft/GPT2` settings (a few minutes for the pilot on a GPU, longer for the full split).
 
-**Runtime:** any Colab GPU, including a **T4**: GPT-2 (124M) trains in float32, so bfloat16 support does not matter. Every stage resumes after a disconnect: reconnect and **Run all**; finished stages are skipped{", and PPO continues from its last checkpoint (every 25 steps)" if METHOD == "ppo" else ""}.
+**Runtime:** any Colab GPU, including a **T4**: GPT-2 (124M) trains in float32, so bfloat16 support does not matter. Every stage resumes after a disconnect: reconnect and **Run all**; finished stages are skipped{", and PPO continues from its last checkpoint (every 10 steps)" if METHOD == "ppo" else ""}.
 
 {"**Results** stay on Drive under `MyDrive/StructRL_colab/outputs/gpt2/` and are not committed: the MASSIVE SFT run folder holds `run_config.json` (with the source ids of its training messages), `training_history.json`, and `best_adapter/`; its dev predictions are in `sft_eval/<run>/massive_dev/`." if METHOD == "sft" else f"**Results** stay on Drive under `MyDrive/StructRL_colab/outputs/gpt2/` and are not committed: each run folder holds `run_config.json`, the training log, the adapter, `eval/predictions.jsonl`, `eval/baseline.csv`, and `summary.json` (with fixed / regressed rows against the SFT adapter and a sign test). Step 6 writes `{report}` there, with every finished DPO and PPO run of this task from the same SFT adapter, for the project docs."}
 
-**Code:** upload the project folder to `MyDrive/StructRL_colab/StructRL` (it needs `zishi/`, `utils/`, `yuehengshi/__init__.py`, `yuehengshi/grpo_utils.py`, `yuehengshi/ppo_utils.py`, `yuehengshi/hard_task.py`, and `data/splits/`), or set `CODE_SOURCE = "github"` with a `GITHUB_TOKEN` Colab secret.
+**Code:** by default (`CODE_SOURCE = "github"`) the notebook clones `BRANCH` with a `GITHUB_TOKEN` Colab secret (a classic token with `repo` scope). Do not save the notebook in Colab when it was opened from GitHub: that commits it to the branch. Alternatively, set `CODE_SOURCE = "drive"` and upload the project folder to `MyDrive/StructRL_colab/StructRL` (it needs `zishi/`, `utils/`, `yuehengshi/__init__.py`, `yuehengshi/grpo_utils.py`, `yuehengshi/ppo_utils.py`, `yuehengshi/hard_task.py`, and `data/splits/`).
 """)
 
 md("## 1. Settings and Google Drive")
@@ -90,7 +90,7 @@ KL_COEF = {"0.05" if MASSIVE else "0.01"}            # per-token KL penalty agai
 PPO_EPOCHS = 2             # clipped updates per rollout batch
 CRITIC_WARMUP_STEPS = 20   # value head only at first
 EVAL_EVERY = {100 if MASSIVE else 50}           # greedy eval on {"dev[:256]; the best step is kept" if MASSIVE else "val[:256] (monitoring only)"}
-SAVE_EVERY = 25            # checkpoint to Drive
+SAVE_EVERY = 10            # checkpoint to Drive (about 3 minutes of PPO on a GPU)
 RUN_SMOKE_TEST = True      # 4 steps on 16 messages in their own folder before the real run'''
 code(f'''
 from pathlib import Path
@@ -99,7 +99,7 @@ from google.colab import drive
 TASK = "{TASK}"
 SFT_MODE = "pilot"         # GPT-2 Bitext SFT: "pilot" (1,080 rows) or "full" (12,869 rows){"""
 MASSIVE_SFT_SIZE = 1080    # MASSIVE messages for the SFT that continues the Bitext adapter; None skips it""" if MASSIVE else ""}
-CODE_SOURCE = "drive"      # "drive": MyDrive/StructRL_colab/StructRL; "github": clone BRANCH with GITHUB_TOKEN
+CODE_SOURCE = "github"     # "github": clone BRANCH with the GITHUB_TOKEN secret; "drive": MyDrive/StructRL_colab/StructRL
 BRANCH = "zishi_train_gpt2_massive_dpo_ppo"
 
 {settings}

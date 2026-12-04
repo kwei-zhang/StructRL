@@ -176,11 +176,13 @@ All passed:
 
 ## How to run on Colab
 
-1. Upload the project folder to `MyDrive/StructRL_colab/StructRL`. It needs `zishi/`, `utils/`,
-   `yuehengshi/__init__.py`, `yuehengshi/grpo_utils.py`, `yuehengshi/ppo_utils.py`, `yuehengshi/hard_task.py`, and
-   `data/splits/`. Alternatively, set `CODE_SOURCE = "github"` with a `GITHUB_TOKEN` secret to clone this branch.
-2. Open one of the four notebooks (**File → Upload notebook**), pick any GPU, and **Run all**. No secrets are needed:
-   GPT-2, Bitext, and MASSIVE are not gated.
+1. By default (`CODE_SOURCE = "github"`) each notebook clones this branch, which needs a `GITHUB_TOKEN` Colab secret
+   (a classic token with `repo` scope). Do not save a notebook opened from GitHub in Colab: that commits it to the
+   branch. Alternatively, set `CODE_SOURCE = "drive"` and upload the project folder to
+   `MyDrive/StructRL_colab/StructRL`. It needs `zishi/`, `utils/`, `yuehengshi/__init__.py`,
+   `yuehengshi/grpo_utils.py`, `yuehengshi/ppo_utils.py`, `yuehengshi/hard_task.py`, and `data/splits/`.
+2. Open one of the notebooks (**File → Open notebook → GitHub**, or **File → Upload notebook**), pick any GPU, and
+   **Run all**. Only the code needs a secret: GPT-2, Bitext, and MASSIVE are not gated.
 3. The first notebook to run trains the GPT-2 Bitext SFT adapter (`SFT_MODE = "pilot"` by default), unless
    `outputs/gpt2/sft/gpt2_sft_medium_<mode>/` already exists on Drive. All notebooks share it. The first MASSIVE notebook
    then trains the MASSIVE SFT (`MASSIVE_SFT_SIZE = 1080`) into `outputs/gpt2/sft/gpt2_sft_medium_<mode>_massive_n<size>/`,
