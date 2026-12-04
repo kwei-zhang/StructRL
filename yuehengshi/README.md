@@ -1,12 +1,13 @@
-# yuehengshi/ — GPT-2 and Qwen2.5-0.5B: Hard difficulty (v1, v2), SFT, and GRPO
+# yuehengshi/ — GPT-2 and Qwen2.5-0.5B: Hard difficulty (v1, v2), MASSIVE, SFT, and GRPO
 
 Personal workspace for experiments that are not yet part of the shared pipeline. Everything here reuses the
 shared code in `utils/` (data splits, prompts, scorer, LoRA, training loop, greedy evaluation) without
 modifying it. Training outputs go to `yuehengshi/outputs/` (gitignored).
 
-Last updated: 2026-11-26. Machine: MacBook Pro M1 Pro, 16 GB, MPS. All runs use data seed 42, the fixed
+Last updated: 2026-12-04. Machine: MacBook Pro M1 Pro, 16 GB, MPS. All runs use data seed 42, the fixed
 2,687-message validation set (and the 2,580-message test split where stated), and greedy decoding with 64
 new tokens. All numbers below are validation numbers from one training seed unless stated otherwise.
+The MASSIVE runs use the shared MASSIVE protocol instead (all 2,033 dev messages; see "GPT-2 on MASSIVE").
 
 ## Status summary
 
@@ -27,6 +28,9 @@ new tokens. All numbers below are validation numbers from one training seed unle
    samples only), GRPO with a binary reward, and iterative DPO without gold pairs (rounds 2–4).
 9. PPO and second seeds (2026-11-30): PPO with a learned value head (seed 42), and seed 43 of online RFT and
    of binary-reward GRPO.
+10. GPT-2 on MASSIVE (2026-12-01 to 12-04), on the shared MASSIVE protocol and Kaiwei's Gemma GRPO settings:
+    GRPO straight from the Bitext SFT adapter (as the Gemma runs), a 594-row warm-up SFT, then GRPO, an SFT
+    control on the same rows (two learning rates each), and GRPO on top of the SFT control.
 
 **Results that are solid** (differences of tens of points on 2,687 examples, paired tests)
 
@@ -48,6 +52,9 @@ new tokens. All numbers below are validation numbers from one training seed unle
 | On Qwen, all three post-SFT methods reach about 99% on every set, and GRPO is not better than SFT | Test D: SFT pilot 91.4, SFT control 99.2, GRPO 99.0, DPO + NLL 98.7; GRPO vs SFT control n.s. on every set |
 | D failures are one unseen wording | GRPO lr 5e-5 scores 98–99% on one unseen wording and 40–61% on the other ("Nest two string fields inside ...") |
 | DPO with gold targets as "chosen" collapses | A 2.8%, mostly invalid JSON (repeated key tokens) |
+| MASSIVE: GPT-2 cannot start GRPO from its Bitext SFT adapter | 0% schema-compliant on dev and in every sample; 1,205 GRPO steps (Colab) stay at 0% |
+| MASSIVE: GRPO adds to a full SFT on the same rows (dev, one seed) | SFT 74.8% → SFT then GRPO 78.9% (129 / 45 fixed / regressed, p = 1.4e-10) |
+| MASSIVE: starting from the same warm-up, SFT beats GRPO at the learning rates tried (dev, one seed) | SFT lr 2e-4 74.8% vs GRPO lr 5e-5 68.0% (75 / 212, p = 2.6e-16); at the same lr 1e-5, GRPO wins (54.1% vs 47.7%) |
 
 **Results that are not solid yet**
 
@@ -63,6 +70,8 @@ new tokens. All numbers below are validation numbers from one training seed unle
   did not improve.
 - Qwen vs GPT-2 differs in size, pretraining, instruction tuning and tokenizer, so the gap cannot be
   attributed to model size alone. Qwen numbers are one seed.
+- MASSIVE (GPT-2): one seed, dev only, and the learning rate was not swept for either method (SFT: 1e-5 and
+  2e-4; GRPO: 1e-5 and 5e-5). GRPO at lr 5e-5 reached its best dev[:256] score late (step 1,200 of 1,360).
 
 **Questions for the team**
 
@@ -73,6 +82,9 @@ new tokens. All numbers below are validation numbers from one training seed unle
    only, or RPO-style DPO + NLL), and is it fine to report both?
 3. Second model: Gemma 4 E4B saturates Medium after SFT (99.89%), and Qwen nearly saturates Hard v2 after
    a small SFT. Would running Gemma 4 E2B on Hard v2 (Colab) give the second model RL headroom (D set)?
+4. MASSIVE: the Gemma GRPO gains (E2B +17.1, 1B +36.8 points) are measured against a Bitext SFT adapter that
+   has seen no MASSIVE labels. On GPT-2, an SFT on the same MASSIVE pool beats GRPO from the same start. Should
+   the Gemma runs get the same SFT control (and SFT then GRPO) before the report compares RL with SFT?
 
 ## Files
 
@@ -91,6 +103,12 @@ new tokens. All numbers below are validation numbers from one training seed unle
 | `eval_zero_shot_hard.py` | Zero-shot evaluation of a base model on all Hard eval sets |
 | `eval_test_hard.py` | Evaluate saved Hard adapters on the test split (2,580 messages), all eval sets |
 | `eval_test_medium.py` | Evaluate a Medium adapter on the held-out test split |
+| `massive_task.py` | MASSIVE warm-up split (labelled rows per intent) and the RL pool that remains; pool, prompt and scorer are Kaiwei's (`utils/massive_utils.py`, `utils/baseline_utils.py`) |
+| `probe_massive_start.py` | Before RL on MASSIVE: greedy dev evaluation of an adapter, and the share of sampled groups with reward variance and with a correct sample |
+| `train_sft_massive.py` | LoRA SFT on MASSIVE: warm-up (`--per-intent`, writes `split.json`) or SFT control on the RL pool (`--train-on rl --split`) |
+| `train_grpo_massive.py` | GRPO on MASSIVE with Kaiwei's Gemma GRPO settings (`utils/gemma_rl.RLConfig`, `group_advantages`, `step_prompts`); `--rl-split` trains on the pool left by a warm-up |
+| `analyze_massive.py` | Row-level comparison of MASSIVE dev runs: the error table and fixed / regressed counts with a sign test |
+| `Colab_GPT2_GRPO_MASSIVE.ipynb` | Colab (free T4): full GRPO on MASSIVE straight from GPT-2's Bitext SFT adapter, outputs on Drive |
 
 Run from the repository root:
 
@@ -119,6 +137,17 @@ Run from the repository root:
 .venv/bin/python yuehengshi/train_dpo_hard.py --sft-adapter yuehengshi/outputs/gpt2_sft_hardv2_full/best_adapter
 .venv/bin/python yuehengshi/eval_test_hard.py yuehengshi/outputs/gpt2_sft_hardv2_full
 .venv/bin/python yuehengshi/eval_test_medium.py train/sft/GPT2/outputs/gpt2_sft_medium_full/best_adapter yuehengshi/outputs/test_medium_full
+# MASSIVE: warm-up SFT (10 rows per intent), then GRPO, SFT control, and GRPO on top of the SFT control
+W=yuehengshi/outputs/gpt2_sft_massive_warmup10
+.venv/bin/python yuehengshi/train_sft_massive.py --per-intent 10 --epochs 3 --batch-size 2 --grad-accum-steps 8 --run-name gpt2_sft_massive_warmup10
+.venv/bin/python yuehengshi/train_grpo_massive.py --sft-adapter $W/best_adapter --rl-split $W/split.json \
+    --learning-rate 5e-5 --run-name gpt2_grpo_massive_warmup10_lr5e-5
+.venv/bin/python yuehengshi/train_sft_massive.py --train-on rl --split $W/split.json --init-adapter $W/best_adapter \
+    --epochs 1 --batch-size 2 --grad-accum-steps 8 --output-dir yuehengshi/outputs/gpt2_sftctrl_massive_warmup10
+.venv/bin/python yuehengshi/train_grpo_massive.py --sft-adapter yuehengshi/outputs/gpt2_sftctrl_massive_warmup10/best_adapter \
+    --rl-split $W/split.json --learning-rate 5e-5 --run-name gpt2_sft_then_grpo_massive_lr5e-5
+.venv/bin/python yuehengshi/analyze_massive.py warmup=$W sft=yuehengshi/outputs/gpt2_sftctrl_massive_warmup10 \
+    sft_then_grpo=yuehengshi/outputs/gpt2_sft_then_grpo_massive_lr5e-5
 ```
 
 On a 16 GB Mac, prefix long runs with
@@ -841,6 +870,99 @@ this wording breaks. Relative to the SFT control, GRPO fixes 25–51% of these r
     gets this wording to 40–61%. The lr-matched SFT control gets 20%, below the 43% of the SFT model it
     starts from.
 
+## GPT-2 on MASSIVE (2026-12-01 to 2026-12-04)
+
+The team compares models on MASSIVE (en-US) under Kaiwei's shared protocol (`utils/massive_utils.py`,
+`massive-en-medium-zero-shot-v1`): the 11,473-message `train` pool, all 2,033 dev messages, the Medium prompt,
+the strict scorer and shaped reward (`utils/baseline_utils.score_output`), greedy decoding with 64 new tokens.
+GRPO uses Kaiwei's Gemma GRPO settings unchanged (`RLConfig(method="grpo")` in `utils/gemma_rl.py`): 8 prompts x
+8 samples per step, lr 1e-5 with a 10-step warm-up, k3 KL beta 0.04, one epoch over the pool, the best step on
+the first 256 dev messages (checked every 100 steps), then all of dev. Only the learning rate is changed, where
+stated. One training seed (42); dev only, test not run yet.
+
+### GPT-2 cannot start GRPO from its Bitext SFT adapter
+
+The Gemma runs start GRPO directly from their Bitext SFT adapters. GPT-2's adapter (Kaiwei's
+`train/sft/GPT2/outputs/gpt2_sft_medium_full`) writes valid JSON on MASSIVE but always uses Bitext's upper-case
+categories, so no answer is schema-compliant and every sample gets the same reward (0.1). GRPO has no gradient.
+
+| Start | Dev schema | Dev all correct | Samples (200 train prompts x 8): schema / all correct | Prompts with a correct sample |
+|---|---|---|---|---|
+| Bitext SFT adapter | 0.00% | 0.00% | 0.0% / 0.0% | 0% |
+| Bitext SFT adapter, 1 epoch (`gpt2_sft_medium_full_1ep`) | 0.00% | 0.00% | 0.0% / 0.0% | 0% |
+| After the 594-row warm-up SFT | 95.47% | 34.58% | 66.3% / 19.9% | 50.5% |
+
+Full GRPO from the Bitext adapter (`Colab_GPT2_GRPO_MASSIVE.ipynb`, free T4, all 11,473 rows) confirms it: it
+stopped at step 1,205 of 1,435 (Colab quota, 3.9 h) with 0% schema-compliant samples at every logged step and
+0% all correct on dev[:256] at every evaluation (record in
+`outputs/gpt2_grpo_massive_from_bitext_colab/RESULT.md`). A local 200-step trial at lr 5e-5 also stayed at 0%.
+
+**Warm-up SFT.** 10 labelled pool rows per intent (594 rows), 3 epochs at lr 2e-4 from the Bitext adapter
+(8 min). These rows, and 4 pool rows with the same text, are removed from the pool; every later run trains for
+one epoch on the remaining **10,875-row RL pool**, so GRPO and the SFT control see the same rows. This uses
+594 labelled rows that the Gemma runs do not use, so GPT-2 and Gemma numbers are not directly comparable.
+
+### Results (all 2,033 dev messages)
+
+| Run | Starts from | lr | Updates | Schema | Category | Intent | All correct | Mean reward | Wrong label | Schema violation |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Warm-up SFT | Bitext adapter | 2e-4 | 3 epochs | 95.47% | 59.17% | 35.07% | 34.58% | 0.618 | 1,238 | 91 |
+| SFT control | warm-up | 1e-5 | 680 | 98.13% | 70.68% | 47.71% | 47.71% | 0.709 | 1,025 | 37 |
+| GRPO | warm-up | 1e-5 | 1,360 | 99.51% | 75.95% | 54.06% | 54.06% | 0.753 | 924 | 9 |
+| GRPO | warm-up | 5e-5 | 1,360 | 99.75% | 81.75% | 68.03% | 68.03% | 0.823 | 645 | 5 |
+| SFT control | warm-up | 2e-4 | 680 | 99.51% | 85.19% | 74.77% | 74.77% | 0.858 | 503 | 10 |
+| **SFT then GRPO** | SFT control lr 2e-4 | 5e-5 | 1,360 | 99.66% | **87.01%** | **78.90%** | **78.90%** | **0.879** | **422** | 7 |
+
+Invalid JSON is 0 or 1 row in every run. SFT updates use 16 gold rows; GRPO updates use 64 sampled completions
+(8 prompts x 8). Outputs: `outputs/gpt2_sft_massive_warmup10`, `gpt2_sftctrl_massive_warmup10{,_lr1e-5}`,
+`gpt2_grpo_massive_warmup10{,_lr5e-5}`, `gpt2_sft_then_grpo_massive_lr5e-5`.
+
+Paired on all correct (`analyze_massive.py`; fixed / regressed rows, two-sided sign test):
+
+| Comparison | Fixed | Regressed | p |
+|---|---|---|---|
+| GRPO lr 1e-5 vs SFT lr 1e-5 (same lr) | 190 | 61 | 1.3e-16 |
+| GRPO lr 5e-5 vs GRPO lr 1e-5 | 329 | 45 | 1.9e-54 |
+| GRPO lr 1e-5 vs SFT lr 2e-4 | 46 | 467 | 8.7e-89 |
+| GRPO lr 5e-5 vs SFT lr 2e-4 | 75 | 212 | 2.6e-16 |
+| SFT then GRPO vs SFT lr 2e-4 | 129 | 45 | 1.4e-10 |
+
+GRPO training (means over the first and last 100 steps; "signal" is the share of groups whose 8 rewards differ):
+
+| Run | Signal | k3 KL | Sample all correct | dev[:256]: start → best step → last |
+|---|---|---|---|---|
+| GRPO lr 1e-5 | 89% → 48% | 0.012 → 0.090 | 23% → 48% | 34.4 → 56.6 (1200) → 56.2 |
+| GRPO lr 5e-5 | 69% → 33% | 0.055 → 0.098 | 29% → 63% | 34.4 → 70.7 (1200) → 69.9 |
+| SFT then GRPO lr 5e-5 | 48% → 24% | 0.010 → 0.024 | 70% → 76% | 79.3 → 84.4 (1300) → 82.8 |
+
+46. **GPT-2 needs labelled MASSIVE rows before GRPO can learn.** From the Bitext adapter every sample breaks the
+    schema in the same way, so no group has a reward difference to learn from; 594 labelled rows (5% of the pool)
+    are enough to give half of the prompts a correct sample.
+47. **At the same learning rate, GRPO learns more from the same rows than SFT.** At lr 1e-5, GRPO 54.1% vs SFT
+    47.7% (190 / 61). The two are not matched on updates: GRPO makes 1,360 updates on sampled completions, SFT
+    680 on gold rows.
+48. **The learning rate explains most of the first SFT vs GRPO gap, but not all of it.** At Kaiwei's lr 1e-5,
+    GRPO is 20.7 points below the SFT control at the usual SFT lr 2e-4. GRPO at lr 5e-5 gains 14.0 points, but
+    is still 6.8 points below that SFT (75 / 212). GRPO at lr 5e-5 reached its best dev[:256] score late (step
+    1,200 of 1,360), so a second epoch might still help; that, and a wider lr sweep for both methods, is untested.
+49. **GRPO adds to the SFT control: SFT then GRPO is the best GPT-2 run on MASSIVE (78.9%).** It is 4.1 points
+    above the SFT it starts from (129 / 45); wrong labels drop from 503 to 422, mostly on intent (+4.1) rather
+    than category (+1.8). It uses no new rows: GRPO trains on the same 10,875 rows the SFT control already saw,
+    and the reward uses their gold labels.
+50. **Implication for the Gemma comparison.** The Gemma GRPO gains (E2B 67.98% → 85.05%, 1B 41.66% → 78.50%;
+    `train/RESULTS_MASSIVE_*.md`) are measured against Bitext SFT adapters that have seen no MASSIVE labels. On
+    GPT-2, an SFT on the MASSIVE pool beats GRPO from the same start, and GRPO helps most on top of it. Whether
+    this holds for Gemma needs the same SFT control there (question 4 in the status summary).
+
+Compute (training only, M1 Pro MPS; GRPO times include the dev[:256] check every 100 steps):
+
+| Run | Labels used | Sampled completions | Optimizer updates | Time |
+|---|---|---|---|---|
+| Warm-up SFT (594 rows, 3 epochs) | gold JSON | 0 | 3 epochs | 8 min |
+| SFT control (lr 1e-5 or 2e-4) | gold JSON | 0 | 680 | 42 min |
+| GRPO (lr 1e-5, 5e-5, or from the SFT control) | reward | 87,040 (on-policy) | 1,360 | 5.5–5.6 h |
+| GRPO from the Bitext adapter (Colab T4, cut off) | reward | 77,120 | 1,205 | 3.9 h |
+
 ## Next steps (proposed)
 
 - Adopt v2 (or a variant) as the team's Hard definition; C/D give RL methods measurable headroom on top of
@@ -860,3 +982,7 @@ this wording breaks. Relative to the SFT control, GRPO fixes 25–51% of these r
 - PPO seeds 43/44 (about 2.5 h each on MPS, with test evaluation), to check finding 43.
 - To separate PPO's two differences from GRPO: PPO with 1 update per rollout batch, or GRPO with 2.
 - Done 2026-11-25: D failure analysis and report figures (see "Report figures, main table, and the D failure mode").
+- Done 2026-12-04: GPT-2 on MASSIVE: GRPO from the Bitext adapter, warm-up SFT, GRPO and SFT control at two
+  learning rates, SFT then GRPO (see "GPT-2 on MASSIVE").
+- MASSIVE: an SFT control (and SFT then GRPO) for Gemma, so the report can compare RL with SFT there (question 4).
+- MASSIVE (GPT-2): a second seed of SFT then GRPO, and test-split evaluation of the main runs.
