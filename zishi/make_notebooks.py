@@ -20,14 +20,19 @@ if MASSIVE:
                  "learn (see `zishi/README.md`). This notebook therefore continues the Bitext adapter on "
                  "`MASSIVE_SFT_SIZE` MASSIVE messages (1,080 by default, the size of the Bitext pilot; stratified by "
                  "intent from the `train` pool, with the Bitext pilot settings: 3 epochs, lr 2e-4, best epoch on "
-                 "dev[:256]). "
+                 "dev[:256]). `MASSIVE_WARMUP_PER_INTENT = 10` uses Yueheng's warm-up instead: 10 messages per intent "
+                 "(594), the same rows as his runs, and messages with the same text also leave the pool; with "
+                 "`SFT_MODE = \"full\"` this is his starting point. "
                  + ("It then scores the Bitext adapter and the MASSIVE SFT adapter on all 2,033 `dev` messages, so you "
-                    "can see the starting point before spending GPU time on DPO and PPO."
+                    "can see the starting point before spending GPU time on DPO and PPO, and trains the **SFT "
+                    "control**: plain SFT on the gold answers of the pool DPO and PPO train on, from the same adapter. "
+                    "It shows what the same messages give without RL."
                     if METHOD == "sft" else
                     f"{NAME} then trains that adapter further on the rest of the `train` pool (the SFT messages are "
                     "removed; no gold answers are used), with the same prompt format, strict scorer, and settings as the "
                     "Gemma MASSIVE runs, and every run is scored on the 2,033 `dev` messages against the MASSIVE SFT "
-                    "adapter."))
+                    "adapter. `START_FROM_CONTROL_LR` starts from a finished SFT control instead (SFT then "
+                    f"{NAME}, on the same pool)."))
     pool = "the MASSIVE `train` pool without the SFT messages (10,393 at the default size)"
     steps = "10,393 messages give 1,299 steps"
     report = "RESULTS_GPT2_massive_<sft run>.md"
@@ -41,7 +46,9 @@ else:
     report = "RESULTS_GPT2_bitext_<sft run>.md"
 
 method_text = {
-    "sft": """**MASSIVE SFT** (`zishi/gpt2_rl.ensure_massive_sft`): LoRA SFT continued from the GPT-2 Bitext adapter on the gold answers of the selected MASSIVE messages. Its training messages are recorded in the run's `run_config.json`, and the MASSIVE DPO and PPO notebooks leave them out of their prompt pool.""",
+    "sft": """**MASSIVE warm-up SFT** (`zishi/gpt2_rl.ensure_massive_sft`): LoRA SFT continued from the GPT-2 Bitext adapter on the gold answers of the selected MASSIVE messages. Its training messages are recorded in the run's `run_config.json`, and the MASSIVE DPO and PPO notebooks leave them out of their prompt pool.
+
+**SFT control** (`zishi/gpt2_rl.run_sft_control`): from the warm-up adapter, LoRA SFT on the gold answers of the whole DPO / PPO pool (`CONTROL_EPOCHS` passes at `CONTROL_LR`, 16 rows per update; the best epoch on dev[:256] is kept), then all of dev, compared row by row with the warm-up adapter. Yueheng's GPT-2 controls used lr 2e-4 (the SFT rate) and 1e-5 (the RL rate). An interrupted control trains again from the start.""",
     "dpo": f"""**DPO** (`zishi/gpt2_rl.run_dpo`): the frozen SFT adapter samples 8 answers for {pool} (temperature 1, the same sampler as PPO). Each answer is scored with the strict reward; the best and the worst distinct answers become a (chosen, rejected) pair, and messages whose answers all score the same are dropped. DPO then trains a copy of the SFT adapter against the frozen SFT adapter (`utils/dpo_utils.train_dpo`). The last epoch is kept.""",
     "ppo": f"""**PPO** (`zishi/gpt2_rl.run_ppo`): Yueheng's GPT-2 PPO (`yuehengshi/ppo_utils.py`, whose GAE, value head, and targets come from `utils/gemma_rl.py`). Each step samples 8 answers for each of 8 messages from {pool} with the current policy, scores them with the strict reward, and makes 2 clipped updates with a learned value head (the first 20 steps train only the value head). A per-token KL penalty keeps the policy near the frozen SFT adapter; {steps}. {"The checkpoint with the best dev[:256] score is kept, as in the Gemma GRPO and PPO runs." if MASSIVE else "The final checkpoint is kept."}""",
 }[METHOD]
@@ -69,7 +76,11 @@ md(f"""
 
 md("## 1. Settings and Google Drive")
 if METHOD == "sft":
-    settings = ""
+    settings = '''# SFT control (zishi/gpt2_rl.SFTControlConfig): plain SFT on the gold answers of the DPO / PPO pool
+RUN_SFT_CONTROL = True
+CONTROL_LR = 2e-4          # Yueheng's main control; 1e-5 is the RL rate (his second control)
+CONTROL_EPOCHS = 1         # one pass over the pool, like PPO
+CONTROL_MAX_PROMPTS = None # None: the whole pool (10,393 rows at the default warm-up: 650 updates)'''
 elif METHOD == "dpo":
     settings = f'''# DPO (zishi/gpt2_rl.DPOConfig)
 MAX_PROMPTS = None         # None: {"every train message not used by the MASSIVE SFT" if MASSIVE else "every distinct `preference` message"}; an int: {"that prefix" if MASSIVE else "an intent-stratified subset"}
@@ -92,13 +103,20 @@ CRITIC_WARMUP_STEPS = 20   # value head only at first
 EVAL_EVERY = {100 if MASSIVE else 50}           # greedy eval on {"dev[:256]; the best step is kept" if MASSIVE else "val[:256] (monitoring only)"}
 SAVE_EVERY = 10            # checkpoint to Drive (about 3 minutes of PPO on a GPU)
 RUN_SMOKE_TEST = True      # 4 steps on 16 messages in their own folder before the real run'''
+massive_settings = ""
+if MASSIVE:
+    massive_settings = """
+MASSIVE_SFT_SIZE = 1080    # MASSIVE messages for the SFT that continues the Bitext adapter; None skips it
+MASSIVE_WARMUP_PER_INTENT = None  # e.g. 10: Yueheng's warm-up instead (10 per intent = 594 rows, his rows)"""
+    if METHOD != "sft":
+        massive_settings += f"""
+START_FROM_CONTROL_LR = None      # e.g. 2e-4: start from the finished SFT control at this lr (SFT then {NAME})"""
 code(f'''
 from pathlib import Path
 from google.colab import drive
 
 TASK = "{TASK}"
-SFT_MODE = "pilot"         # GPT-2 Bitext SFT: "pilot" (1,080 rows) or "full" (12,869 rows){"""
-MASSIVE_SFT_SIZE = 1080    # MASSIVE messages for the SFT that continues the Bitext adapter; None skips it""" if MASSIVE else ""}
+SFT_MODE = "pilot"         # GPT-2 Bitext SFT: "pilot" (1,080 rows) or "full" (12,869 rows){massive_settings}
 CODE_SOURCE = "github"     # "github": clone BRANCH with the GITHUB_TOKEN secret; "drive": MyDrive/StructRL_colab/StructRL
 BRANCH = "zishi_train_gpt2_massive_dpo_ppo"
 
@@ -173,9 +191,17 @@ sft_summary = g.ensure_sft(SFT_DIR, SFT_MODE, SAMPLE_DIR, CSV_PATH)
 sft_metrics = json.loads((SFT_DIR / "metrics.json").read_text())
 print(f"SFT ({{SFT_DIR.name}}) on Bitext validation: all correct {{sft_metrics['rates']['all_correct']:.2%}}")
 {"""BITEXT_SFT_DIR = SFT_DIR
-if MASSIVE_SFT_SIZE:
-    SFT_DIR = g.ensure_massive_sft(BITEXT_SFT_DIR, OUT_ROOT, MASSIVE_SAMPLES, MASSIVE_SFT_SIZE)
-task = g.massive_task(SFT_DIR, OUT_ROOT, MASSIVE_SAMPLES)
+if MASSIVE_SFT_SIZE or MASSIVE_WARMUP_PER_INTENT:
+    SFT_DIR = g.ensure_massive_sft(BITEXT_SFT_DIR, OUT_ROOT, MASSIVE_SAMPLES, MASSIVE_SFT_SIZE,
+                                   per_intent=MASSIVE_WARMUP_PER_INTENT)
+task = g.massive_task(SFT_DIR, OUT_ROOT, MASSIVE_SAMPLES)""" + ("""
+if START_FROM_CONTROL_LR:
+    WARMUP_DIR = SFT_DIR
+    SFT_DIR = (g.run_root(OUT_ROOT, task, "sft_control", WARMUP_DIR)
+               / g.SFTControlConfig(learning_rate=START_FROM_CONTROL_LR).run_name(WARMUP_DIR))
+    if not g.completed(SFT_DIR):
+        raise FileNotFoundError(f"{SFT_DIR} is not a finished SFT control: run Colab_SFT_GPT2_MASSIVE.ipynb first")
+    task = g.massive_task(SFT_DIR, OUT_ROOT, MASSIVE_SAMPLES)""" if METHOD != "sft" else "") + """
 print(task.pool_note)""" if MASSIVE else "task = g.bitext_task(bundle, SFT_DIR)"}
 reference = g.ensure_reference(task, SFT_DIR)
 print(f"Starting point on {{task.eval_split}} ({{len(task.eval_samples)}} messages): all correct "
@@ -193,7 +219,7 @@ if METHOD == "sft":
     md("""
 ## 5. Before and after the MASSIVE SFT
 
-The Bitext adapter and the MASSIVE SFT adapter on all 2,033 dev messages, plus the MASSIVE SFT's dev[:256] score after each epoch. DPO and PPO need room in both directions: if all correct is near 0% or near 100%, change `MASSIVE_SFT_SIZE` (each size gets its own folder).
+The Bitext adapter and the MASSIVE SFT adapter on all 2,033 dev messages, plus the MASSIVE SFT's dev[:256] score after each epoch. DPO and PPO need room in both directions: if all correct is near 0% or near 100%, change `MASSIVE_SFT_SIZE` or `MASSIVE_WARMUP_PER_INTENT` (each gets its own folder).
 """)
     code('''
 from zishi.gpt2_rl import METRICS
@@ -209,6 +235,19 @@ for record in history["history"]:
     print(f"epoch {record['epoch']}: train loss {record['train_loss']:.3f} | dev[:256] all correct "
           f"{100 * record['rates']['all_correct']:.1f}% | schema {100 * record['rates']['schema_compliant']:.1f}%")
 print("best epoch:", history["best_epoch"])
+''')
+    md("""
+## 6. SFT control
+
+Plain SFT on the gold answers of the pool DPO and PPO train on, from the warm-up adapter, then all of dev. Each learning rate gets its own folder (`outputs/gpt2/massive/sft_control/<warm-up>/`), so 2e-4 and 1e-5 can both be run. Yueheng's control on the 10,875-row pool took 42 minutes on an M1 Pro; expect a similar order on a T4. Run it with the browser tab open: an interrupted control starts again.
+""")
+    code('''
+if RUN_SFT_CONTROL:
+    control_config = g.SFTControlConfig(max_prompts=CONTROL_MAX_PROMPTS, learning_rate=CONTROL_LR,
+                                        epochs=CONTROL_EPOCHS)
+    CONTROL_DIR = g.run_sft_control(control_config, SFT_DIR, OUT_ROOT, task)
+    print("Run folder:", CONTROL_DIR)
+    free_memory()
 ''')
 elif METHOD == "dpo":
     md("""
@@ -261,11 +300,11 @@ axes[-1].set_title(f"{task.eval_split}[:256] all correct (%)"); axes[-1].set_xla
 plt.tight_layout(); plt.show()
 ''')
 
-if METHOD != "sft":
+if True:
   md(f"""
-## 6. Results
+## {7 if METHOD == "sft" else 6}. Results
 
-The SFT adapter and every finished DPO and PPO run of this task from it, on the full evaluation set. The same table, with the sign test and mean reward, is written to `outputs/gpt2/{report}` (plus a `.json` copy) on Drive for the project docs.
+The SFT adapter and every finished SFT control, DPO and PPO run of this task from it, on the full evaluation set. The same table, with the sign test and mean reward, is written to `outputs/gpt2/{report}` (plus a `.json` copy) on Drive for the project docs.
 """)
   code('''
 runs = g.finished_runs(OUT_ROOT, task, SFT_DIR)

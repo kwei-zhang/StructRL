@@ -1,7 +1,15 @@
-"""GPT-2 DPO and PPO from a GPT-2 LoRA SFT adapter trained on Bitext, on Bitext or on MASSIVE, resumable on Colab.
+"""GPT-2 DPO, PPO and an SFT control from a GPT-2 LoRA SFT adapter, on Bitext or on MASSIVE, resumable on Colab.
 
-Both methods start from the same Bitext SFT adapter (`train/sft/GPT2` settings) and are scored like every
-run of their task: greedy decoding, at most 64 new tokens, the strict scorer.
+All methods start from the same SFT adapter (the Bitext SFT with the `train/sft/GPT2` settings; on MASSIVE,
+continued by a small MASSIVE warm-up SFT) and are scored like every run of their task: greedy decoding, at
+most 64 new tokens, the strict scorer.
+
+MASSIVE warm-up SFT (`ensure_massive_sft`), one of:
+
+- `size`        N train messages stratified by intent (1,080 by default, the size of the Bitext pilot);
+- `per_intent`  N train messages per intent, chosen exactly as Yueheng's `yuehengshi/massive_task.warmup_split`
+                (10 per intent -> 594 rows; with seed 42 the same rows as his runs); messages with the same
+                text (`group_id`) as a warm-up message also leave the DPO / PPO pool, as in his runs.
 
 Tasks (`bitext_task`, `massive_task`):
 
@@ -16,6 +24,9 @@ Methods:
 - DPO   On-policy pairs: 8 samples per prompt from the frozen SFT adapter (temperature 1, the PPO sampler),
         best vs worst by the strict reward, prompts without a reward difference dropped; then DPO
         (utils/dpo_utils.train_dpo) against the frozen SFT adapter. No gold answers are used.
+- SFT control  (`run_sft_control`) LoRA SFT on the gold answers of the same pool DPO and PPO train on, from
+        the same adapter: what the pool gives without RL. Its adapter can start DPO or PPO in turn
+        ("SFT then PPO"), on the same pool.
 - PPO   Yueheng's GPT-2 PPO (yuehengshi/ppo_utils.py, which takes GAE, the value head and the targets from
         utils/gemma_rl.py unchanged): 8 prompts x 8 samples per step, a learned value head, 2 clipped updates
         per step, 20 critic warm-up steps, per-token KL penalty against the frozen SFT adapter. Checkpoints
@@ -26,6 +37,7 @@ Every run writes its config, training log, adapter, predictions on the evaluatio
 `write_report` collects the finished runs of one task into a Markdown file.
 """
 
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import date
@@ -142,17 +154,27 @@ def bitext_task(bundle, sft_dir):
 def massive_task(sft_dir, root, sample_root):
     """MASSIVE en-US: the shared `train` pool for DPO and PPO and the dev split for evaluation.
 
-    When `sft_dir` is a MASSIVE SFT run (`ensure_massive_sft`), its training messages leave the pool.
+    When `sft_dir` is a MASSIVE SFT run (`ensure_massive_sft`, or an SFT control from one), the warm-up SFT
+    messages leave the pool, and so do messages with the same text when the run lists their `group_id`s.
     """
     dev, manifest = mu.prepare_split(rme.sample_dir_for("dev", sample_root), "dev")
     pool, taxonomy = mu.load_pool("train")
+    total = len(pool)
     if taxonomy != manifest["taxonomy"]:
         raise ValueError("MASSIVE train pool and dev split disagree on the labels")
     config_path = Path(sft_dir) / "run_config.json"
-    used = set(json.loads(config_path.read_text()).get("massive_train_source_ids", [])) if config_path.exists() else set()
-    pool = [ex for ex in pool if ex["source_id"] not in used]
-    note = (f"DPO and PPO: the MASSIVE `train` pool without the {len(used):,} MASSIVE SFT messages ({len(pool):,} left)"
-            if used else "DPO and PPO: the MASSIVE `train` pool")
+    run_config = json.loads(config_path.read_text()) if config_path.exists() else {}
+    used = set(run_config.get("massive_train_source_ids", []))
+    groups = set(run_config.get("massive_excluded_group_ids", []))
+    pool = [ex for ex in pool if ex["source_id"] not in used and ex["group_id"] not in groups]
+    # DPO's sampling_config.json records this note, so the wording for the existing runs must not change.
+    if groups:
+        note = (f"DPO, PPO and the SFT control: the MASSIVE `train` pool without the {len(used):,} warm-up SFT "
+                f"messages and messages with the same text ({len(pool):,} of {total:,} left)")
+    elif used:
+        note = f"DPO and PPO: the MASSIVE `train` pool without the {len(used):,} MASSIVE SFT messages ({len(pool):,} left)"
+    else:
+        note = "DPO and PPO: the MASSIVE `train` pool"
 
     def dpo_examples(max_prompts=None, seed=42):
         return pool[:max_prompts] if max_prompts else list(pool)   # as gemma_dpo.load_prompts
@@ -170,37 +192,66 @@ def massive_task(sft_dir, root, sample_root):
 def massive_sft_examples(pool, size, seed=42):
     """`size` MASSIVE training messages, stratified by intent, with targets written like the Bitext SFT targets."""
     rows = select_stratified_subset([{**ex, "intent": ex["target"]["intent"]} for ex in pool], size, seed=seed)
-    # Bitext SFT targets use json.dumps defaults ({"category": "...", "intent": "..."}); keep that format.
-    return [{key: value for key, value in row.items() if key != "intent"}
-            | {"target_json": json.dumps(row["target"], ensure_ascii=False)} for row in rows]
+    return [bitext_style({key: value for key, value in row.items() if key != "intent"}) for row in rows]
 
 
-def ensure_massive_sft(bitext_sft_dir, root, sample_root, size=1080, seed=42):
-    """Continue the GPT-2 Bitext SFT adapter on `size` MASSIVE messages (the Bitext pilot settings); reused if done.
+def warmup_per_intent(pool, per_intent, seed=42):
+    """`per_intent` pool rows per intent (all rows of rarer intents).
 
-    The epoch with the best MASSIVE dev[:256] all correct is kept. The run's `massive_train_source_ids` are
-    removed from the DPO and PPO pool by `massive_task`.
+    The same rule, order and random stream as Yueheng's `yuehengshi/massive_task.warmup_split`, so the same seed
+    gives the same rows as his warm-up runs.
     """
-    out = Path(root) / "sft" / f"{Path(bitext_sft_dir).name}_massive_n{size}"
+    by_intent = defaultdict(list)
+    for ex in sorted(pool, key=lambda ex: ex["source_id"]):
+        by_intent[ex["target"]["intent"]].append(ex)
+    rng = random.Random(seed)
+    warmup = []
+    for intent in sorted(by_intent):
+        rows = by_intent[intent][:]
+        rng.shuffle(rows)
+        warmup.extend(rows[:per_intent])
+    return warmup
+
+
+def bitext_style(example):
+    """Target JSON with `json.dumps` default spacing, the format of the Bitext SFT targets GPT-2 learned."""
+    return {**example, "target_json": json.dumps(example["target"], ensure_ascii=False)}
+
+
+def ensure_massive_sft(bitext_sft_dir, root, sample_root, size=1080, seed=42, per_intent=None):
+    """Continue the GPT-2 Bitext SFT adapter on a few MASSIVE messages (the Bitext pilot settings); reused if done.
+
+    `per_intent=N` takes N messages per intent (Yueheng's warm-up; folder `..._massive_pi<N>`) instead of `size`
+    messages stratified by intent (folder `..._massive_n<size>`). The epoch with the best MASSIVE dev[:256] all
+    correct is kept. `massive_task` removes the run's `massive_train_source_ids` (and, for `per_intent`, every
+    message whose text matches one of them: `massive_excluded_group_ids`) from the DPO, PPO and control pool.
+    """
+    tag = f"pi{per_intent}" if per_intent else f"n{size}"
+    out = Path(root) / "sft" / f"{Path(bitext_sft_dir).name}_massive_{tag}"
     if (out / "training_history.json").exists() and (out / "best_adapter" / "adapter_model.safetensors").exists():
         print(f"MASSIVE SFT run found: {out}", flush=True)
         return out
     dev, manifest = mu.prepare_split(rme.sample_dir_for("dev", sample_root), "dev")
     pool, taxonomy = mu.load_pool("train")
-    examples = massive_sft_examples(pool, size, seed)
+    examples = ([bitext_style(ex) for ex in warmup_per_intent(pool, per_intent, seed)] if per_intent
+                else massive_sft_examples(pool, size, seed))
     # MASSIVE prompts are ~470 GPT-2 tokens, so 4 x 4 instead of the Bitext 8 x 2 (the same 16 rows per update).
     config = su.SFTConfig(mode="pilot", device="auto", local_files_only=False,
                           **{**SFT_SETTINGS, "seed": seed, "batch_size": 4, "grad_accum_steps": 4})
-    check_config(out / "run_config.json", {
+    run_config = {
         "start": "GPT-2 Bitext SFT adapter", "bitext_sft_dir": Path(bitext_sft_dir).name,
         "bitext_sft_adapter_sha256": adapter_sha(bitext_sft_dir), "size": len(examples), "config": asdict(config),
         "selection": "dev[:256] all correct after each epoch", "target_format": "json.dumps defaults, as Bitext SFT",
-        "massive_train_source_ids": [ex["source_id"] for ex in examples]})
+        "massive_train_source_ids": [ex["source_id"] for ex in examples]}
+    if per_intent:
+        run_config |= {"per_intent": per_intent, "rule": "yuehengshi/massive_task.warmup_split",
+                       "massive_excluded_group_ids": sorted({ex["group_id"] for ex in examples})}
+    check_config(out / "run_config.json", run_config)
     device = su.resolve_device()
     su.set_seed(seed)
     tokenizer = su.load_tokenizer(local_files_only=False)
     model = load_adapter(Path(bitext_sft_dir) / "best_adapter", device, trainable=True)
-    print(f"MASSIVE SFT: {len(examples)} messages, {config.epochs} epochs, lr {config.learning_rate}, from "
+    print(f"MASSIVE warm-up SFT: {len(examples)} messages, {config.epochs} epochs, lr {config.learning_rate}, from "
           f"{Path(bitext_sft_dir).name} | device {device}", flush=True)
     info = su.train_lora_sft(model, tokenizer, examples, dev[:256], taxonomy, config, device, out / "best_adapter")
     write_json(out / "training_history.json", info)
@@ -279,6 +330,79 @@ def completed(run_dir):
 
 def run_root(root, task, method, sft_dir):
     return Path(root) / task.name / method / Path(sft_dir).name
+
+
+# --------------------------------------------------------------------------- SFT control
+
+
+@dataclass
+class SFTControlConfig:
+    seed: int = 42
+    max_prompts: int | None = None   # None: the whole DPO / PPO pool of the task; an int: its prefix, as DPO
+    learning_rate: float = 2e-4      # the SFT rate; Yueheng's controls used 2e-4 and 1e-5 (the RL rate)
+    epochs: int = 1                  # one pass over the pool, as DPO's sampling and PPO
+    batch_size: int = 4              # rows per micro-batch (MASSIVE prompts are long; 4 fits a T4)
+    grad_accum_steps: int = 4        # 16 rows per update, as the MASSIVE SFT
+    eval_batch_size: int = 32
+
+    def run_name(self, sft_dir):
+        # The start's name is part of the folder name, so the control can itself start DPO or PPO without two
+        # starts sharing a folder name.
+        suffix = f"_n{self.max_prompts}" if self.max_prompts else ""
+        return f"{Path(sft_dir).name}_ctrl_lr{self.learning_rate:g}_{self.epochs}ep{suffix}"
+
+
+def run_sft_control(config, sft_dir, root, task):
+    """LoRA SFT on the gold answers of the DPO / PPO pool, from the same adapter; then the full evaluation set.
+
+    The control answers: what do the same messages give with plain SFT instead of RL? A finished run is skipped;
+    an interrupted one trains again from the start adapter (SFT keeps no mid-epoch checkpoint). The adapter is
+    saved as `best_adapter/` (the epoch with the best dev[:256] all correct), so the run folder can be passed as
+    `sft_dir` to start DPO or PPO from it; it carries the start's pool exclusions, so they train on the same pool.
+    """
+    run_dir = run_root(root, task, "sft_control", sft_dir) / config.run_name(sft_dir)
+    if completed(run_dir):
+        print(f"SFT control already complete: {run_dir}", flush=True)
+        return run_dir
+    ensure_reference(task, sft_dir, config.eval_batch_size)
+    examples = [bitext_style(ex) for ex in task.dpo_examples(config.max_prompts, config.seed)]
+    sft_config = su.SFTConfig(mode="full", device="auto", local_files_only=False,
+                              **{**SFT_SETTINGS, "seed": config.seed, "epochs": config.epochs,
+                                 "learning_rate": config.learning_rate, "batch_size": config.batch_size,
+                                 "grad_accum_steps": config.grad_accum_steps, "eval_batch_size": config.eval_batch_size})
+    start_config_path = Path(sft_dir) / "run_config.json"
+    start_config = json.loads(start_config_path.read_text()) if start_config_path.exists() else {}
+    run_config = {**asdict(config), "task": task.name, "sft_adapter_sha256": adapter_sha(sft_dir),
+                  "pool": task.pool_note, "rows": len(examples),
+                  "source_ids_sha256": sha256_json([ex["source_id"] for ex in examples]),
+                  "sft_config": asdict(sft_config), "selection": "dev[:256] all correct after each epoch",
+                  "target_format": "json.dumps defaults, as Bitext SFT",
+                  # Inherited, so DPO or PPO started from this control train on the same pool.
+                  "massive_train_source_ids": start_config.get("massive_train_source_ids", []),
+                  "massive_excluded_group_ids": start_config.get("massive_excluded_group_ids", [])}
+    check_config(run_dir / "run_config.json", run_config)
+
+    device = su.resolve_device()
+    su.set_seed(config.seed)
+    tokenizer = su.load_tokenizer(local_files_only=False)
+    model = load_adapter(Path(sft_dir) / "best_adapter", device, trainable=True)
+    updates = config.epochs * -(-len(examples) // (config.batch_size * config.grad_accum_steps))
+    print(f"SFT control on {task.name}: {len(examples)} rows with gold answers | lr {config.learning_rate} | "
+          f"{config.epochs} epoch(s), {updates} updates | from {Path(sft_dir).name} | device {device}", flush=True)
+    info = su.train_lora_sft(model, tokenizer, examples, task.eval_samples[:256], task.taxonomy, sft_config, device,
+                             run_dir / "best_adapter")
+    write_json(run_dir / "training_history.json", info)
+    print(f"Best epoch {info['best_epoch']}: {task.eval_split}[:256] all correct "
+          f"{info['history'][info['best_epoch'] - 1]['rates']['all_correct']:.1%} | "
+          f"{info['training_seconds'] / 60:.0f} min", flush=True)
+    del model
+    restored = load_adapter(run_dir / "best_adapter", device)
+    print(f"Evaluating the SFT control on {task.eval_split}...", flush=True)
+    metrics, versus = evaluate(restored, tokenizer, task, run_dir / "eval", config.eval_batch_size)
+    finish(run_dir, "sft_control", task, run_config, sft_dir, metrics, versus,
+           {"training": {key: value for key, value in info.items() if key != "history"},
+            "updates": updates})
+    return run_dir
 
 
 # --------------------------------------------------------------------------- DPO
@@ -630,13 +754,13 @@ def run_ppo(config, sft_dir, root, task, full_eval=True, method="ppo"):
 
 
 def finished_runs(root, task, sft_dir):
-    """{label: folder} for the SFT reference and every finished DPO and PPO run of the task from it."""
+    """{label: folder} for the SFT reference and every finished SFT control, DPO and PPO run of the task from it."""
     runs = {"SFT adapter": Path(task.reference_dir)}
-    for method in ("dpo", "ppo"):
+    for method, label in (("sft_control", "SFT control"), ("dpo", "DPO"), ("ppo", "PPO")):
         for path in sorted(run_root(root, task, method, sft_dir).glob("*/summary.json")):
             summary = json.loads(path.read_text())
             if summary.get("status") == "complete" and summary.get("evaluation"):
-                runs[f"{method.upper()}: {path.parent.name}"] = path.parent
+                runs[f"{label}: {path.parent.name}"] = path.parent
     return runs
 
 
@@ -651,22 +775,24 @@ def _rates(folder):
 
 
 def print_table(runs):
-    print(f"{'run':52s} {'JSON':>7s} {'schema':>7s} {'categ.':>7s} {'intent':>7s} {'all':>7s} {'Δ all':>7s} "
+    width = max(52, *(len(label) for label in runs))
+    print(f"{'run':{width}s} {'JSON':>7s} {'schema':>7s} {'categ.':>7s} {'intent':>7s} {'all':>7s} {'Δ all':>7s} "
           f"{'fixed/regr.':>12s}")
     for label, folder in runs.items():
         rates, _, versus = _rates(folder)
         delta = f"{versus['delta_pp']['all_correct']:+.2f}" if versus else "—"
         paired = f"{versus['paired']['fixed']}/{versus['paired']['regressed']}" if versus else "—"
-        print(f"{label:52s} " + " ".join(f"{100 * rates[k]:6.2f}%" for k in METRICS) + f" {delta:>7s} {paired:>12s}")
+        print(f"{label:{width}s} " + " ".join(f"{100 * rates[k]:6.2f}%" for k in METRICS) + f" {delta:>7s} {paired:>12s}")
 
 
 def write_report(runs, path, task, sft_dir):
     """Markdown results file (and a JSON copy) for the project docs; run folders stay on Drive."""
-    lines = [f"# GPT-2 DPO and PPO on {task.eval_split}", "",
+    lines = [f"# GPT-2 SFT control, DPO and PPO on {task.eval_split}", "",
              f"Written {date.today().isoformat()} by `zishi.gpt2_rl.write_report`. All runs start from the GPT-2 "
-             f"Bitext LoRA SFT adapter `{Path(sft_dir).name}` and are scored on {len(task.eval_samples):,} "
+             f"LoRA SFT adapter `{Path(sft_dir).name}` and are scored on {len(task.eval_samples):,} "
              f"`{task.eval_split}` messages with greedy decoding, at most 64 new tokens, and the strict scorer. "
-             f"{task.pool_note}. One training seed (42), so the numbers are preliminary.", "",
+             f"{task.pool_note}. The SFT control trains on the gold answers of that pool; DPO and PPO use only "
+             f"the strict reward. One training seed (42), so the numbers are preliminary.", "",
              "| Run | JSON valid | Schema | Category | Intent | All correct | Δ all correct vs SFT | Fixed / regressed "
              "| Sign test p | Mean reward |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     raw = {}

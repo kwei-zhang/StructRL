@@ -22,9 +22,9 @@ runs below give two results:
 
 | File | What it is |
 | --- | --- |
-| [gpt2_rl.py](gpt2_rl.py) | Data, SFT reuse or training, the Bitext and MASSIVE tasks, DPO, PPO, evaluation, and the results report. Every stage resumes after a disconnect. |
+| [gpt2_rl.py](gpt2_rl.py) | Data, SFT reuse or training, the MASSIVE warm-up SFT, the Bitext and MASSIVE tasks, the SFT control, DPO, PPO, evaluation, and the results report. Every stage except SFT training resumes after a disconnect. |
 | [Colab_DPO_GPT2_Bitext.ipynb](Colab_DPO_GPT2_Bitext.ipynb), [Colab_PPO_GPT2_Bitext.ipynb](Colab_PPO_GPT2_Bitext.ipynb) | Question 1 on Colab |
-| [Colab_SFT_GPT2_MASSIVE.ipynb](Colab_SFT_GPT2_MASSIVE.ipynb) | The MASSIVE SFT alone: trains it and scores the Bitext and MASSIVE SFT adapters on all of dev |
+| [Colab_SFT_GPT2_MASSIVE.ipynb](Colab_SFT_GPT2_MASSIVE.ipynb) | The MASSIVE warm-up SFT and the SFT control: trains both, scores them on all of dev, and writes the results report |
 | [Colab_DPO_GPT2_MASSIVE.ipynb](Colab_DPO_GPT2_MASSIVE.ipynb), [Colab_PPO_GPT2_MASSIVE.ipynb](Colab_PPO_GPT2_MASSIVE.ipynb) | Question 2 on Colab (they train or reuse the MASSIVE SFT first) |
 | [check_massive_transfer.py](check_massive_transfer.py) | Scores a GPT-2 Bitext SFT adapter on MASSIVE dev and classes every predicted label as MASSIVE, Bitext, or invented |
 | [make_notebooks.py](make_notebooks.py) | Regenerates the five notebooks |
@@ -40,9 +40,10 @@ float32, so any Colab GPU works, including a T4.
 
 | | Bitext | MASSIVE |
 | --- | --- | --- |
-| Starting adapter | GPT-2 Bitext SFT pilot (1,080 rows, 3 epochs) | The Bitext pilot adapter continued on 1,080 MASSIVE messages (`ensure_massive_sft`; `MASSIVE_SFT_SIZE`, `None` skips it) |
+| Starting adapter | GPT-2 Bitext SFT pilot (1,080 rows, 3 epochs) | The Bitext adapter continued by a MASSIVE warm-up SFT (`ensure_massive_sft`): 1,080 messages stratified by intent (`MASSIVE_SFT_SIZE`, the default), or `MASSIVE_WARMUP_PER_INTENT = 10` for Yueheng's warm-up (594 rows, see below) |
 | DPO prompts | Every distinct `preference` message | The MASSIVE `train` pool without the 1,080 SFT messages (10,393) |
 | PPO prompts | The 3,871 `rl` rows (483 steps) | The same pool, in the first-epoch order of `utils/gemma_rl.py` (1,299 steps) |
+| SFT control | — | LoRA SFT on the gold answers of the whole DPO / PPO pool, from the warm-up adapter (`run_sft_control`): 1 epoch, lr 2e-4 (or 1e-5), 16 rows per update; the best epoch on dev[:256] |
 | Evaluation | 2,687 Bitext validation messages | 2,033 MASSIVE dev messages; the starting adapter is scored on dev first as the reference |
 | DPO | 8 samples per prompt at temperature 1 from the frozen SFT adapter; best vs worst distinct answer, ties dropped; beta 0.1, lr 5e-6, 1 epoch, 4 pairs per step | Same sampling; beta 0.1, lr 1e-5, 2 epochs, 4 × 4 pairs per step (the Gemma MASSIVE DPO settings) |
 | PPO | Yueheng's GPT-2 PPO (`yuehengshi/ppo_utils.py`): 8 prompts × 8 samples per step, value head, GAE, 2 clipped updates per step, 20 critic warm-up steps; lr 1e-5, KL 0.01; final checkpoint | Same PPO; lr 1e-5, KL 0.05; the checkpoint with the best dev[:256] all correct (as the Gemma GRPO and PPO runs) |
@@ -170,9 +171,10 @@ All passed:
    [Colab_SFT_GPT2_MASSIVE.ipynb](Colab_SFT_GPT2_MASSIVE.ipynb) or the other notebook); the dev numbers on a GPU may
    differ slightly from the CPU numbers above.
 2. Run the two Bitext notebooks (question 1).
-3. To make the MASSIVE comparison complete, add an **SFT control**: continue the MASSIVE SFT adapter on the gold
-   answers of the DPO/PPO prompts, so a gain from DPO or PPO can be told apart from simply training on more MASSIVE
-   messages (as in the Hard v2 runs).
+3. Run the **SFT control** ([Colab_SFT_GPT2_MASSIVE.ipynb](Colab_SFT_GPT2_MASSIVE.ipynb), section 6): plain SFT on the
+   gold answers of the DPO / PPO pool, so a gain from DPO or PPO can be told apart from simply training on more
+   MASSIVE messages (as in the Hard v2 runs and Yueheng's GPT-2 MASSIVE runs). `START_FROM_CONTROL_LR` in the DPO and
+   PPO notebooks then runs SFT then DPO / PPO on the same pool.
 
 ## How to run on Colab
 
@@ -187,14 +189,34 @@ All passed:
    `outputs/gpt2/sft/gpt2_sft_medium_<mode>/` already exists on Drive. All notebooks share it. The first MASSIVE notebook
    then trains the MASSIVE SFT (`MASSIVE_SFT_SIZE = 1080`) into `outputs/gpt2/sft/gpt2_sft_medium_<mode>_massive_n<size>/`,
    which the other MASSIVE notebooks reuse.
+4. For the SFT control, run [Colab_SFT_GPT2_MASSIVE.ipynb](Colab_SFT_GPT2_MASSIVE.ipynb) with `RUN_SFT_CONTROL = True`
+   (`CONTROL_LR = 2e-4`; run it again with `1e-5` for the second control). Then, for SFT then PPO (or DPO), set
+   `START_FROM_CONTROL_LR = 2e-4` in the PPO (or DPO) notebook; it stops with a message if that control is not finished.
+   Every setting below must match between the SFT notebook and the DPO / PPO notebooks.
+
+### Yueheng's starting point
+
+Yueheng's GPT-2 MASSIVE runs (`yuehengshi/README.md` on `main`, "GPT-2 on MASSIVE") start from the **full** Bitext SFT
+adapter and a warm-up of 10 train messages per intent. To start from the same point, set in every MASSIVE notebook:
+
+```python
+SFT_MODE = "full"
+MASSIVE_WARMUP_PER_INTENT = 10
+```
+
+`warmup_per_intent` uses his selection rule, order, and random stream: with seed 42 it picks the same 594 messages, and
+removing them and every message with the same text leaves the same 10,875-message pool (both checked against
+`yuehengshi/massive_task.warmup_split`). The adapters are trained again on Colab, on CUDA instead of his M1, so the
+dev numbers can differ slightly from his; compare runs within one results file.
 
 Outputs stay on Drive under `MyDrive/StructRL_colab/outputs/gpt2/` and are not committed:
 
 | Path | Contents |
 | --- | --- |
 | `sft/gpt2_sft_medium_<mode>/` | The SFT adapter and its Bitext validation predictions |
-| `sft/gpt2_sft_medium_<mode>_massive_n<size>/` | The MASSIVE SFT adapter, its epoch history, and the source ids of its training messages |
+| `sft/gpt2_sft_medium_<mode>_massive_n<size>/`, `..._massive_pi<N>/` | The MASSIVE warm-up SFT adapter, its epoch history, and the source ids (and, per intent, the text groups) of its training messages |
 | `sft_eval/<sft>/massive_dev/` | A starting adapter on all of MASSIVE dev (the MASSIVE reference) |
+| `<task>/sft_control/<sft>/<sft>_ctrl_lr<lr>_<k>ep/` | SFT control runs (`best_adapter/`, `training_history.json`, `eval/`, `summary.json`); each can be a start for DPO and PPO |
 | `<task>/dpo/<sft>/` | Candidates, pairs, and DPO runs (`adapter/`, `eval/predictions.jsonl`, `summary.json`) |
 | `<task>/ppo/<sft>/` | PPO runs (`checkpoint/` while training, `best_adapter/` on MASSIVE, `train_log.json`, `eval/`, `summary.json`) |
 | `RESULTS_GPT2_<task>_<sft>.md` and `.json` | Every finished run of the task against its SFT adapter |
