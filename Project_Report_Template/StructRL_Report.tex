@@ -1,0 +1,340 @@
+\documentclass{article}
+\PassOptionsToPackage{numbers, compress}{natbib}
+\usepackage[final]{neurips}
+
+\usepackage[utf8]{inputenc} % allow utf-8 input
+\usepackage[T1]{fontenc}    % use 8-bit T1 fonts
+\usepackage{hyperref}       % hyperlinks
+\usepackage{url}            % simple URL typesetting
+\usepackage{booktabs}       % professional-quality tables
+\usepackage{amsfonts}       % blackboard math symbols
+\usepackage{amsmath}
+\usepackage{nicefrac}       % compact symbols for 1/2, etc.
+\usepackage{microtype}      % microtypography
+\usepackage{xcolor}         % colors
+\usepackage{graphicx}
+\usepackage{multirow}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\definecolor{cSFT}{HTML}{2A78D6}
+\definecolor{cZS}{HTML}{9AA3AD}
+\definecolor{cDPO}{HTML}{1BAF7A}
+\definecolor{cPPO}{HTML}{8E5BD0}
+\definecolor{cGRPO}{HTML}{EBA300}
+
+\newcommand{\pp}{\,pp}
+
+\title{Beyond Supervised Fine-Tuning: DPO, GRPO and PPO for Strict Structured Classification with Small Language Models}
+
+\author{%
+  Kaiwei Zhang\\
+  Department of Electrical and Computer Engineering\\
+  University of Toronto\\
+  \texttt{kwei.zhang@mail.utoronto.ca} \\
+  \And
+  Yueheng Shi\\
+  Department of Electrical and Computer Engineering\\
+  University of Toronto\\
+  \texttt{email} \\
+  \And
+  Zishi Yang\\
+  Department of Electrical and Computer Engineering\\
+  University of Toronto\\
+  \texttt{email} \\
+}
+
+\raggedbottom
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+LLMs used behind software interfaces must return output that a strict parser accepts \emph{and} that carries the right content. We ask whether reinforcement learning (RL) from a programmatic reward improves such output beyond supervised fine-tuning (SFT). A model classifies a message and returns only a JSON object \texttt{\{"category", "intent"\}}, scored with no repair and no constrained decoding. A shaped reward gives 0 for invalid JSON, 0.1 for a wrong schema and 0.3--1 by label accuracy; it drives DPO, GRPO and PPO, all started from the same LoRA SFT adapter with the same prompts and sampling budget. Transferring Gemma models from Bitext to MASSIVE, all three methods improve the SFT adapter significantly; GRPO is best, raising all-correct from 67.98\% to 85.05\% on Gemma~4 E2B and from 41.66\% to 78.50\% on Gemma~3 1B, followed by PPO and then DPO, whose offline pairs cover only 24--33\% of prompts. Smaller models gain more from RL as long as their samples vary in reward: GRPO mostly fixes the 1B model's schema errors and narrows its gap to E2B from 26.3 to 6.6\pp, while the 124M GPT-2 gets no RL signal until a small warm-up SFT. On GPT-2, a tuned SFT on the same rows beats GRPO, and GRPO after SFT adds a further 4.1\pp.
+\end{abstract}
+
+\section*{Assentation of Teamwork}
+All members designed the study and the shared protocol together and reviewed each other's results. \textbf{Kaiwei Zhang} built the shared prompt, strict scorer, reward and leak-free splits, the GPT-2 Bitext pilots, the Gemma SFT, DPO, GRPO and PPO trainers and the MASSIVE protocol, ran all Gemma experiments, and drafted the report. \textbf{Yueheng Shi} ran GPT-2 full SFT on Bitext and the GPT-2 MASSIVE study, covering warm-up SFT, GRPO, matched SFT controls and SFT then GRPO, with its paired analysis. \textbf{Zishi Yang} implemented the GPT-2 DPO and PPO pipelines, diagnosed why GPT-2's Bitext adapter does not transfer to MASSIVE, and designed the warm-up SFT that fixes it.
+
+\section{Introduction}
+LLMs increasingly emit records that downstream code parses: an answer is useful only if it is \emph{both} valid, meaning strict JSON with the required keys, \emph{and} correct. Output repair or grammar-constrained decoding~\cite{willard2023outlines} hide the model's own failure rate; we instead train the model itself. SFT teaches a format quickly, but imitating gold tokens never exposes the model to its own mistakes, and its loss does not tell a harmless token change from one that breaks the parser. Structured output, by contrast, comes with a cheap and exact reward, a parser plus a label check, which makes it a clean testbed for RL fine-tuning of LLMs~\cite{ouyang2022instructgpt,shao2024deepseekmath} without a learned reward model.
+
+We compare an offline preference method, \textbf{DPO}~\cite{rafailov2023dpo}, with two on-policy methods, \textbf{GRPO}~\cite{shao2024deepseekmath}, which uses a group-relative baseline, and \textbf{PPO}~\cite{schulman2017ppo}, which learns a critic. We contribute three things. First, a strict, reproducible protocol: one prompt, a scorer that never repairs output, a shaped reward, leak-free splits and paired sign tests. Second, a controlled comparison of the three methods from the \emph{same} SFT adapter, on the \emph{same} prompts, with the \emph{same} number of samples, for two Gemma models transferring from Bitext to MASSIVE. Third, a view across three model sizes, from GPT-2 124M to Gemma~4 E2B, including a matched SFT control on GPT-2 that separates RL from more supervised training on the same rows.
+
+\section{Preliminaries and Problem Formulation}
+\label{sec:formulation}
+\paragraph{Task and scorer.} The prompt $x$ gives a message, lists every allowed label with its category, and asks for only a JSON object with keys \texttt{category} and \texttt{intent}; Appendix~\ref{app:prompt} shows it. For a response $y$: $P=1$ if the \emph{whole} response parses as strict JSON, so Markdown fences, explanations and duplicate keys fail; $S=1$ if it has exactly the two keys with allowed string labels; $A\in\{0,\frac12,1\}$ is the fraction of correct labels. The primary metric is \emph{all correct} ($P=S=A=1$), under greedy decoding with at most 64 new tokens.
+
+\paragraph{RL formulation.} Generation is a finite-horizon MDP: the state $s_t=(x,y_{<t})$ is the prompt and the tokens so far, the action $a_t=y_t$ is the next token, transitions are deterministic, and the episode ends at the end-of-turn token or after 64 tokens. The policy $\pi_\theta$ is the LM with LoRA adapters. The reward is terminal and shaped,
+\begin{equation}
+  R(x,y) = 0.1\,P + 0.2\,P S + 0.7\,P S A ,
+  \label{eq:reward}
+\end{equation}
+so invalid JSON earns 0, a wrong schema 0.1, the right schema with both labels wrong 0.3, and a fully correct answer 1. All methods target the KL-regularized objective~\cite{ouyang2022instructgpt}
+\begin{equation}
+  \max_\theta\; \mathbb{E}_{x\sim\mathcal{D},\,y\sim\pi_\theta(\cdot\mid x)}\big[R(x,y)\big] - \beta\,\mathbb{D}_{\mathrm{KL}}\big(\pi_\theta(\cdot\mid x)\,\|\,\pi_{\mathrm{ref}}(\cdot\mid x)\big),
+  \label{eq:objective}
+\end{equation}
+where $\pi_{\mathrm{ref}}$ is the frozen SFT adapter that every method starts from. The reward uses gold labels, as SFT does; RL changes \emph{which} sequences are trained on, namely the model's own samples, and \emph{how} errors are weighted.
+
+\paragraph{Research questions.}
+\begin{itemize}[leftmargin=*, itemsep=1pt, topsep=2pt]
+  \item \textbf{RQ1:} Starting from an SFT adapter, do DPO, GRPO and PPO improve strict structured accuracy, and which helps most for the same prompts and sampling budget, at what cost?
+  \item \textbf{RQ2:} How does model size, from GPT-2 124M through Gemma~3 1B to Gemma~4 E2B, change what RL can add?
+  \item \textbf{RQ3:} Is the gain due to RL, or would more SFT on the same rows give the same?
+\end{itemize}
+Our proposal trained GPT-2 on mixed Easy/Medium/Hard formats; because the Medium format saturates after SFT for every model, as Section~\ref{sec:bitext} shows, we moved the RL comparison to a new label space, MASSIVE.
+
+\section{Design}
+\label{sec:design}
+\begin{figure}[t]
+\centering
+\resizebox{0.92\linewidth}{!}{%
+\begin{tikzpicture}[
+  node distance=4mm and 6mm,
+  box/.style={draw, rounded corners=2pt, align=center, font=\scriptsize, minimum height=8mm, inner sep=3pt},
+  data/.style={box, fill=cZS!15},
+  model/.style={box, fill=cSFT!15},
+  rl/.style={box, fill=cGRPO!20},
+  score/.style={box, fill=cDPO!15},
+  arr/.style={-{Stealth[length=2mm]}, thick}]
+  \node[data] (bitext) {Bitext\\26,872 msgs};
+  \node[data, below=of bitext] (massive) {MASSIVE en-US\\\texttt{train} pool 11,473};
+  \node[box, right=of bitext, yshift=-6mm] (prompt) {Prompt builder\\labels, JSON rules,\\chat template};
+  \node[model, right=of prompt] (base) {Base LM\\+ LoRA, r=8};
+  \node[model, right=of base] (sft) {SFT adapter\\$\pi_{\mathrm{ref}}$};
+  \node[rl, right=12mm of sft, yshift=9mm] (dpo) {DPO\\offline pairs};
+  \node[rl, right=12mm of sft] (grpo) {GRPO\\group baseline};
+  \node[rl, right=12mm of sft, yshift=-9mm] (ppo) {PPO\\value head, GAE};
+  \node[score, below=7mm of ppo] (scorer) {Strict scorer\\$R=0.1P+0.2PS+0.7PSA$};
+  \node[box, right=6mm of grpo] (eval) {Greedy eval\\dev / test\\paired sign test};
+  \draw[arr] (bitext) -- (prompt);
+  \draw[arr] (massive) -| (prompt);
+  \draw[arr] (prompt) -- (base);
+  \draw[arr] (base) -- node[above, font=\tiny]{SFT on} node[below, font=\tiny]{Bitext} (sft);
+  \draw[arr] (sft) -- (dpo.west);
+  \draw[arr] (sft) -- (grpo);
+  \draw[arr] (sft) -- (ppo.west);
+  \draw[arr] (dpo.east) -- (eval);
+  \draw[arr] (grpo) -- (eval);
+  \draw[arr] (ppo.east) -- (eval);
+  \draw[arr, dashed] (scorer.north) -- node[right, font=\tiny]{reward} (ppo.south);
+  \draw[arr, dashed] (sft.south) |- node[near start, left, font=\tiny]{samples} (scorer.west);
+\end{tikzpicture}}
+\caption{Pipeline. DPO, GRPO and PPO start from the same SFT adapter, which is also the frozen reference policy, and use the same strict scorer as reward. DPO scores samples of the frozen adapter once; GRPO and PPO score samples of the current policy at every step.}
+\label{fig:pipeline}
+\end{figure}
+
+\paragraph{Data.} \emph{Bitext}~\cite{bitext2023} has 26,872 customer-support messages with 11 categories and 27 intents; it gives a 2,687-row validation set and leak-free training splits, of which SFT uses 12,869 rows. \emph{MASSIVE}~\cite{fitzgerald2022massive} en-US maps 18 scenarios to \texttt{category} and 60 intents to \texttt{intent}; the 2,033-row \texttt{dev} split is used for selection and the 2,974-row \texttt{test} split is reserved. The training set, minus messages that repeat dev/test or carry conflicting intents, is one shared pool of 11,473 prompts used by every RL method.
+
+\paragraph{Models.} We use three models of increasing size: GPT-2 124M~\cite{radford2019gpt2}, Gemma~3 1B-it~\cite{gemma3} and Gemma~4 E2B-it~\cite{gemma4}, the Gemma models with their chat template and thinking off. All are fine-tuned with LoRA~\cite{hu2022lora}, $r=8$ and $\alpha=16$, on all attention and MLP projections.
+
+\section{Methodology}
+\label{sec:method}
+All methods are written from scratch in PyTorch with Transformers~\cite{wolf2020transformers} and PEFT~\cite{peft} so that they share one sampler, scorer, reference model and evaluation loop. Gemma runs use bfloat16 on one A100.
+
+\paragraph{DPO.} For each pool prompt we sample $K=8$ completions from the frozen SFT adapter at temperature 1 and pair the highest-reward one, $y_w$, with the lowest, $y_l$, dropping prompts whose samples are identical or tie. DPO minimizes $-\log\sigma\big(\beta[\log\frac{\pi_\theta(y_w|x)}{\pi_{\mathrm{ref}}(y_w|x)}-\log\frac{\pi_\theta(y_l|x)}{\pi_{\mathrm{ref}}(y_l|x)}]\big)$ with $\beta=0.1$, lr $10^{-5}$, 2 epochs.
+\paragraph{GRPO.} Each step samples $G=8$ completions for each of 8 prompts from the current policy. A completion's advantage is its group-standardized reward $\hat A_i=(r_i-\bar r)/(\mathrm{std}(r)+\epsilon)$, applied to all its tokens, and the loss is $-\frac1G\sum_i\frac{1}{|y_i|}\sum_t[\hat A_i\log\pi_\theta(y_{i,t}|s_{i,t})-\beta\,\hat{\mathbb{D}}^{k3}_{i,t}]$ with the k3 KL estimator~\cite{schulman2020kl} $\hat{\mathbb{D}}^{k3}=\frac{\pi_{\mathrm{ref}}}{\pi_\theta}-\log\frac{\pi_{\mathrm{ref}}}{\pi_\theta}-1$, $\beta=0.04$, lr $10^{-5}$. A group whose 8 rewards tie gives no policy gradient.
+\paragraph{PPO} uses GRPO's exact rollouts. The critic is a value head, an MLP on the detached last hidden state warmed up for 20 steps; each token gets a KL penalty $-0.05(\log\pi_\theta-\log\pi_{\mathrm{ref}})$ and the last token also $R$. Advantages use GAE~\cite{schulman2016gae} with $\gamma=1$ and $\lambda=0.95$, whitened per batch, with the clipped surrogate $\min(\rho_t\hat A_t,\mathrm{clip}(\rho_t,0.8,1.2)\hat A_t)$, a clipped value loss, and 2 epochs per batch. GRPO and PPO thus differ only in the baseline, not in the amount of sampling.
+
+\section{Numerical Experiments}
+\label{sec:experiments}
+All numbers are from one training seed with the strict scorer; MASSIVE numbers are on all 2,033 dev messages and are preliminary until the test split is run. Checkpoints are selected on the first 256 dev messages, dev[:256].
+
+\subsection{Bitext: SFT leaves no headroom}
+\label{sec:bitext}
+Zero-shot, GPT-2 and Gemma~3 1B score 0\% and Gemma~4 E2B scores 78.23\%; in the 1B outputs we inspected, the JSON is wrapped in a Markdown fence, which the scorer rejects. One epoch of LoRA SFT brings Gemma~3 1B to 99.33\% and E2B to 99.74\%, and full SFT brings GPT-2 to 99.1\%, as Appendix Table~\ref{tab:bitext} shows. With under one point of headroom, small GPT-2 DPO and GRPO pilots changed all-correct by less than one point, so the RL comparison moves to MASSIVE.
+
+\subsection{Gemma on MASSIVE: DPO vs.\ GRPO vs.\ PPO}
+\label{sec:massive}
+
+\begin{table}[t]
+\caption{MASSIVE dev, 2,033 messages. All post-SFT runs start from the Bitext SFT adapter and draw the same 91,784 samples. $\Delta$: all-correct change vs.\ the SFT adapter; fixed/regressed rows with a two-sided sign test. JSON validity is 100\% after SFT.}
+\label{tab:massive}
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{llrrrrrr}
+\toprule
+Model & Method & Schema & Intent & \textbf{All correct} & $\Delta$ & Fixed / regr. & $p$ \\
+\midrule
+\multirow{5}{*}{Gemma 4 E2B}
+ & Zero-shot & 97.44 & 65.72 & 62.91 & -- & -- & -- \\
+ & Bitext SFT & 99.41 & 68.27 & 67.98 & -- & -- & -- \\
+ & + DPO & 99.95 & 79.59 & 79.05 & +11.07 & 238 / 13 & 1e-54 \\
+ & + PPO & 99.85 & 81.41 & 81.26 & +13.28 & 278 / 8 & 2e-71 \\
+ & + GRPO & \textbf{100.00} & \textbf{85.10} & \textbf{85.05} & \textbf{+17.07} & 368 / 21 & 5e-83 \\
+\midrule
+\multirow{5}{*}{Gemma 3 1B}
+ & Zero-shot & 0.00 & 0.00 & 0.00 & -- & -- & -- \\
+ & Bitext SFT & 78.41 & 42.45 & 41.66 & -- & -- & -- \\
+ & + DPO & 92.47 & 55.44 & 54.16 & +12.49 & 353 / 99 & 2e-34 \\
+ & + PPO & 90.90 & 57.21 & 56.07 & +14.41 & 302 / 9 & 3e-77 \\
+ & + GRPO & \textbf{99.85} & \textbf{78.65} & \textbf{78.50} & \textbf{+36.84} & 789 / 40 & 2e-181 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Setup and benchmark.} The benchmarks are the Bitext SFT adapter and the zero-shot model. DPO uses 8 candidates per pool prompt; GRPO and PPO use 8 prompts $\times$ 8 samples per step for 1,435 steps, so all three draw the same 91,784 samples, about 1.42M tokens. The 1B runs reuse the E2B settings.
+
+\paragraph{Results.} Table~\ref{tab:massive} shows that every method improves both adapters significantly, with the same ranking: GRPO $>$ PPO $>$ DPO. On E2B the SFT adapter already writes valid schemas, so the gains come from labels, mostly intent, which rises by 11.3, 13.1 and 16.8\pp{} for DPO, PPO and GRPO. On 1B the adapter still breaks the schema on 439 messages; GRPO cuts them from 439 to 3 and gains 36.8\pp, more than twice its E2B gain, while DPO and PPO gain about as much as on E2B and leave 153 and 185 violations. PPO regresses the fewest rows, 8 on E2B and 9 on 1B. On the selection subset GRPO was still rising at the end of training, with E2B best at its last step, while PPO peaked earlier and then declined.
+
+\paragraph{Why DPO lags, and cost.} The SFT adapter is nearly deterministic at temperature 1, with 1.47 distinct completions per prompt for E2B and 1.93 for 1B, so only 2,751 prompts on E2B and 3,809 on 1B yield a pair, 24\% and 33\% of the pool. On 1B, 3,053 of 3,809 rejected samples are schema violations, so many pairs teach format rather than labels; 1B DPO fits its pairs almost perfectly, with reward accuracy 0.98, yet gains no more than E2B DPO. Having sampled once from the frozen adapter, DPO cannot find new pairs as the policy improves. It is, however, the cheapest: about 1.1--1.2\,h on an A100, against 2.2--2.9\,h for GRPO and 3.5--4.3\,h for PPO, which makes two updates per batch and trains the critic.
+
+\subsection{GPT-2 on MASSIVE: RL vs.\ a matched SFT control}
+\label{sec:gpt2-massive}
+GPT-2's Bitext adapter writes valid JSON on MASSIVE but never a MASSIVE label, so 0\% of outputs are schema-compliant; in 58 checked outputs every category was a Bitext label or invented. Every sample earns 0.1, so GRPO has no gradient: a 1,205-step run stayed at 0\%. A warm-up SFT on 594 MASSIVE rows, 10 per intent, gives a 34.58\% start, after which half of the prompts have a correct sample. From there, GRPO and an SFT control train one epoch on the same 10,875 rows, as listed in Table~\ref{tab:gpt2-massive}.
+
+\begin{table}[t]
+\caption{GPT-2 on the 2,033 MASSIVE dev messages, best learning rate per method, after one epoch on the same 10,875 rows starting from the warm-up SFT.}
+\label{tab:gpt2-massive}
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Run & lr & Updates & \textbf{All correct} & Reward \\
+\midrule
+Warm-up SFT, start & $2\times10^{-4}$ & 3 epochs & 34.58 & 0.618 \\
+SFT control & $2\times10^{-4}$ & 680 & 74.77 & 0.858 \\
+GRPO & $5\times10^{-5}$ & 1,360 & 68.03 & 0.823 \\
+SFT control, then GRPO & $5\times10^{-5}$ & 1,360 & \textbf{78.90} & \textbf{0.879} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+With each method at its best learning rate, SFT beats GRPO by 6.8\pp{}: GRPO is right on 75 rows that SFT misses and wrong on 212 that SFT gets, $p=2.6\times10^{-16}$, and SFT needs about one eighth of GRPO's training time. Only at a shared rate of $10^{-5}$ does GRPO learn more, 54.1\% against 47.7\%. GRPO applied \emph{after} that SFT is the best GPT-2 run at 78.9\%, 4.1\pp{} higher, fixing 129 rows and regressing 45 with $p=1.4\times10^{-10}$, mostly on intent.
+
+\section{Discussion}
+\label{sec:discussion}
+\paragraph{RQ1.} RL improves on SFT when there is headroom: on Bitext there is nothing to gain, while on MASSIVE all three methods improve both Gemma adapters significantly, by 11 to 37\pp. On-policy methods beat offline DPO on both models, and GRPO beats PPO by 3.8\pp{} on E2B and 22.4\pp{} on 1B. DPO is cheapest but starved of pairs; PPO is the most conservative but costs about 1.5$\times$ GRPO. Why PPO lags so much on 1B is open: its untuned per-token KL penalty may hold it too close to an adapter that still breaks the schema.
+\paragraph{RQ2.} Model size sets where the SFT adapter starts, and the start sets what RL can add. E2B's Bitext adapter already writes the MASSIVE schema, so RL only refines labels and GRPO adds 17.1\pp. The 1B adapter still breaks the schema on 439 messages, an error the reward exposes cheaply, so GRPO adds 36.8\pp{} and narrows the gap to E2B from 26.3 to 6.6\pp; the smaller model's samples are also more diverse, 1.93 against 1.47 distinct completions per prompt, which gives DPO more pairs. GPT-2 writes no MASSIVE label at all, so every sample earns the same reward and RL has no gradient until a warm-up SFT, after which GRPO adds 33\pp. Smaller models thus gain more from RL, as long as some of their samples earn more reward than others; measuring sample diversity and the share of groups with reward variance before training predicts the GPT-2 failure. With one model per size, and size confounded with model family and pretraining, this is a trend rather than a scaling law.
+\paragraph{RQ3.} Because the reward uses gold labels, a gain over the start does not by itself show that RL beats SFT. On GPT-2 a tuned SFT on the same rows beats GRPO, and GRPO helps most on top of it; RL is complementary to SFT here, not a replacement. The Gemma runs lack this control, so their gains show that RL can adapt a model to a new label space from the reward alone, not that RL beats SFT.
+
+\section{Conclusions}
+A parser plus a label check is an effective reward: from a common SFT start, with matched prompts and samples, GRPO gave the largest gains on both Gemma models, PPO the fewest regressions, and DPO the lowest cost but the least signal, because a fine-tuned model rarely disagrees with itself. Smaller models gained more, Gemma~3 1B twice as much as E2B, but only while their samples varied in reward: GPT-2 needed a warm-up SFT before RL had any signal, and it gained most from RL on top of a tuned SFT rather than instead of it. Next steps are an SFT control and SFT-then-GRPO for Gemma, more seeds and a single test-set evaluation of frozen configurations, separating PPO's critic from its second update, and richer structures such as function calls~\cite{liu2024apigen}.
+
+\section*{References}
+{
+\small
+\renewcommand{\section}[2]{}
+\begin{thebibliography}{99}
+\setlength{\itemsep}{1pt}
+
+\bibitem{bitext2023}
+Bitext. (2023) Bitext customer support LLM chatbot training dataset. \url{https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset}.
+
+\bibitem{fitzgerald2022massive}
+FitzGerald, J., Hench, C., Peris, C., et al.\ (2023) MASSIVE: A 1M-example multilingual natural language understanding dataset with 51 typologically-diverse languages. In {\it Proc.\ ACL}, pp.\ 4277--4302.
+
+\bibitem{gemma3}
+Gemma Team. (2025) Gemma 3 technical report. {\it arXiv:2503.19786}.
+
+\bibitem{gemma4}
+Google. (2026) Gemma 4 E2B-it model card. \url{https://huggingface.co/google/gemma-4-E2B-it}.
+
+\bibitem{hu2022lora}
+Hu, E.J., Shen, Y., Wallis, P., et al.\ (2022) LoRA: Low-rank adaptation of large language models. In {\it Proc.\ ICLR}.
+
+\bibitem{liu2024apigen}
+Liu, Z., Hoang, T., Zhang, J., et al.\ (2024) APIGen: Automated pipeline for generating verifiable and diverse function-calling datasets. In {\it Advances in Neural Information Processing Systems 37}.
+
+\bibitem{peft}
+Mangrulkar, S., Gugger, S., Debut, L., et al.\ (2022) PEFT: State-of-the-art parameter-efficient fine-tuning methods. \url{https://github.com/huggingface/peft}.
+
+\bibitem{ouyang2022instructgpt}
+Ouyang, L., Wu, J., Jiang, X., et al.\ (2022) Training language models to follow instructions with human feedback. In {\it Advances in Neural Information Processing Systems 35}, pp.\ 27730--27744.
+
+\bibitem{radford2019gpt2}
+Radford, A., Wu, J., Child, R., Luan, D., Amodei, D.\ \& Sutskever, I.\ (2019) Language models are unsupervised multitask learners. OpenAI technical report.
+
+\bibitem{rafailov2023dpo}
+Rafailov, R., Sharma, A., Mitchell, E., Ermon, S., Manning, C.D.\ \& Finn, C.\ (2023) Direct preference optimization: Your language model is secretly a reward model. In {\it Advances in Neural Information Processing Systems 36}.
+
+\bibitem{schulman2016gae}
+Schulman, J., Moritz, P., Levine, S., Jordan, M.\ \& Abbeel, P.\ (2016) High-dimensional continuous control using generalized advantage estimation. In {\it Proc.\ ICLR}.
+
+\bibitem{schulman2017ppo}
+Schulman, J., Wolski, F., Dhariwal, P., Radford, A.\ \& Klimov, O.\ (2017) Proximal policy optimization algorithms. {\it arXiv:1707.06347}.
+
+\bibitem{schulman2020kl}
+Schulman, J.\ (2020) Approximating KL divergence. \url{http://joschu.net/blog/kl-approx.html}.
+
+\bibitem{shao2024deepseekmath}
+Shao, Z., Wang, P., Zhu, Q., et al.\ (2024) DeepSeekMath: Pushing the limits of mathematical reasoning in open language models. {\it arXiv:2402.03300}.
+
+\bibitem{willard2023outlines}
+Willard, B.T.\ \& Louf, R.\ (2023) Efficient guided generation for large language models. {\it arXiv:2307.09702}.
+
+\bibitem{wolf2020transformers}
+Wolf, T., Debut, L., Sanh, V., et al.\ (2020) Transformers: State-of-the-art natural language processing. In {\it Proc.\ EMNLP: System Demonstrations}, pp.\ 38--45.
+
+\end{thebibliography}
+}
+
+\section*{Appendix}
+\appendix
+\section{Additional results}
+\begin{table}[H]
+\caption{Bitext validation, 2,687 messages. SFT fixes the format for every model and saturates the strong ones. GPT-2 DPO/GRPO are small 200-prompt pilots from the 1,080-row SFT pilot.}
+\label{tab:bitext}
+\centering
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llrrrrr}
+\toprule
+Model & Method & JSON valid & Schema & Category & Intent & \textbf{All correct} \\
+\midrule
+GPT-2 (124M) & Zero-shot & 0.00 & 0.00 & 0.00 & 0.00 & 0.00 \\
+ & LoRA SFT pilot (1,080 rows) & 100.00 & 95.01 & 83.77 & 54.30 & 53.41 \\
+ & \quad + DPO pilot & 100.00 & 95.83 & 84.11 & 54.75 & 53.70 \\
+ & \quad + GRPO pilot & 100.00 & 96.39 & 83.89 & 55.19 & 54.30 \\
+ & LoRA SFT, full (12,869 rows) & -- & -- & -- & -- & 99.1 \\
+\midrule
+Gemma 3 1B & Zero-shot & 0.00 & 0.00 & 0.00 & 0.00 & 0.00 \\
+ & LoRA SFT, 1 epoch & 100.00 & 100.00 & 99.89 & 99.37 & 99.33 \\
+Gemma 4 E2B & Zero-shot & 100.00 & 99.89 & 91.25 & 80.87 & 78.23 \\
+ & LoRA SFT, 1 epoch & 100.00 & 100.00 & 99.89 & 99.74 & 99.74 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\section{Prompt and examples}
+\label{app:prompt}
+The Medium prompt states the task, lists every allowed category with its intents, and gives explicit output rules: return only one JSON object with exactly the keys \texttt{category} and \texttt{intent}, no Markdown and no explanation. The target for a Bitext message such as ``I want to cancel my order'' is \texttt{\{"category":"ORDER","intent":"cancel\_order"\}}; for a MASSIVE message such as ``play next song'' it is \texttt{\{"category":"play","intent":"play\_music"\}}.
+
+\newpage
+\section*{Contest for Information Sharing}
+As part of this course, we may share selected project materials (e.g., reports, presentation slides, and presentation recordings) on the course webpage as learning resources for future students. Additionally, we may use anonymized project information for internal statistical analysis of course outcomes. Please indicate your preferences below. \textit{Your choices will not affect your grade in any way.}
+
+\subsection*{Consent for Sharing Project Materials}
+\textit{Please keep the item you wish and remove the other one.}
+
+\begin{itemize}
+	\item All group members consent to allow the project materials (report, slides, and presentation recording) to be shared on the course page for future students.
+	\item The group members do \textbf{not} consent to allow the project materials (report, slides, and presentation recording) to be shared on the course page for future students.
+\end{itemize}
+
+\subsection*{Consent for Use of Project Information in Statistical Analysis}
+\textit{Please keep the item you wish and remove the other one.}
+\begin{itemize}
+	\item All group members consent to allow anonymized information about the project (e.g., topic, methods, outcomes, grades) to be used by the instructor for statistical analysis and course improvement.
+	\item The group members do \textbf{not} consent to allow anonymized information about the project (e.g., topic, methods, outcomes, grades) to be used by the instructor for statistical analysis and course improvement.
+\end{itemize}
+
+\subsection*{Optional Comments}
+\textit{Please list any specific conditions or comments here.}
+
+\subsection*{Group Identification}
+
+\begin{itemize}
+	\item Group number:
+	\item Names of group members: Kaiwei Zhang, Yueheng Shi, Zishi Yang
+	\item Signature of of group members:
+	\item Date:
+\end{itemize}
+
+\end{document}
