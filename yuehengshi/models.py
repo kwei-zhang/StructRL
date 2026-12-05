@@ -4,6 +4,8 @@ GPT-2 uses the raw prompt exactly as in utils/. Instruct models wrap the same pr
 turn with the model's chat template; the target JSON is followed by the model's EOS (<|im_end|> for Qwen).
 """
 
+import os
+
 from peft import LoraConfig, PeftModel, TaskType, get_peft_model
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -25,7 +27,9 @@ MODELS = {
 
 def _kwargs(name):
     spec = MODELS[name]
-    return dict(revision=spec["revision"], local_files_only=True, cache_dir=_hf_cache_dir())
+    # Offline by default (pinned local cache); set STRUCTRL_ALLOW_DOWNLOAD=1 on Colab to fetch the pinned revision.
+    local = os.environ.get("STRUCTRL_ALLOW_DOWNLOAD") != "1"
+    return dict(revision=spec["revision"], local_files_only=local, cache_dir=_hf_cache_dir())
 
 
 def load_tokenizer(name):

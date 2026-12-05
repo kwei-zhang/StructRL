@@ -1,4 +1,4 @@
-"""Group Relative Policy Optimization (GRPO) for a LoRA GPT-2 policy with a rule-based reward.
+"""Group Relative Policy Optimization (GRPO) for a LoRA causal-LM policy (GPT-2 or Qwen) with a rule-based reward.
 
 One rollout batch = B prompts x G sampled completions. Each completion's advantage is its reward
 minus the group mean, divided by the group std. We take a single gradient step per rollout batch,
@@ -49,19 +49,43 @@ def group_advantages(rewards, group_size, eps=1e-4):
     return adv.view(-1), has_signal
 
 
-def completion_token_logps(model, prompt_ids, prompt_mask, completion_ids, completion_mask):
-    """Per-token log-probs of the completion, applying lm_head only on completion positions."""
+def rft_advantages(correct):
+    """Online rejection-sampling fine-tuning (RFT): learn only from the policy's own fully correct samples.
+
+    Each of the k correct samples in the rollout batch gets weight n/k, every other sample 0, so with
+    grpo_step's sum/n reduction the loss is the mean token-NLL over the kept samples (SFT on own correct
+    outputs). No baseline and no negative samples; groups where all samples are correct still train.
+    """
+    k = correct.sum()
+    if k == 0:
+        return torch.zeros_like(correct)
+    return correct * (correct.numel() / k)
+
+
+def completion_hidden_and_logps(model, prompt_ids, prompt_mask, completion_ids, completion_mask):
+    """Final hidden states at the positions that predict each completion token, and those tokens' log-probs.
+
+    hidden[:, t] is the state before completion token t is generated (used by the PPO value head).
+    """
     input_ids = torch.cat([prompt_ids, completion_ids], dim=1)
     attention = torch.cat([prompt_mask, completion_mask], dim=1)
     # Left-padded prompts: positions must start at 0 on the first real token, as in generate().
     position_ids = (attention.cumsum(dim=1) - 1).clamp(min=0)
     lm = model.get_base_model() if hasattr(model, "get_base_model") else model
-    hidden = lm.transformer(input_ids=input_ids, attention_mask=attention,
-                            position_ids=position_ids, use_cache=False).last_hidden_state
+    # base_model is the decoder stack (GPT-2: .transformer, Qwen: .model); the head is applied separately.
+    hidden = lm.base_model(input_ids=input_ids, attention_mask=attention,
+                           position_ids=position_ids, use_cache=False).last_hidden_state
     start = prompt_ids.shape[1]
     length = completion_ids.shape[1]
-    logits = lm.lm_head(hidden[:, start - 1: start - 1 + length]).float()
-    return torch.log_softmax(logits, dim=-1).gather(-1, completion_ids.unsqueeze(-1)).squeeze(-1)
+    hidden = hidden[:, start - 1: start - 1 + length]
+    logits = lm.get_output_embeddings()(hidden).float()
+    logps = torch.log_softmax(logits, dim=-1).gather(-1, completion_ids.unsqueeze(-1)).squeeze(-1)
+    return hidden, logps, logits
+
+
+def completion_token_logps(model, prompt_ids, prompt_mask, completion_ids, completion_mask):
+    """Per-token log-probs of the completion, applying lm_head only on completion positions."""
+    return completion_hidden_and_logps(model, prompt_ids, prompt_mask, completion_ids, completion_mask)[1]
 
 
 def grpo_step(policy, reference, optimizer, batch, advantages, *, beta, micro_batch, max_grad_norm=1.0):

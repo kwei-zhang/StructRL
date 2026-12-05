@@ -2,6 +2,11 @@
 
 Rollout prompts come from the RL split with seen wording templates only; evaluation uses the
 same 2,687 validation messages with seen and unseen templates (greedy decoding, as for SFT).
+
+Ablations (same sampling, KL term and step count as GRPO):
+  --reward binary    reward 1 for a fully correct answer, 0 otherwise (default: shaped 0.1/0.2/0.7)
+  --advantage rft    online rejection-sampling fine-tuning: train only on fully correct samples
+                     (no baseline, no negative samples); see grpo_utils.rft_advantages
 """
 
 import argparse
@@ -19,10 +24,11 @@ os.environ.setdefault("HF_HOME", str(ROOT / ".cache" / "huggingface"))
 import torch
 
 import utils.sft_utils as sft
-from yuehengshi.grpo_utils import group_advantages, grpo_step, rollout
+from yuehengshi.grpo_utils import group_advantages, grpo_step, rft_advantages, rollout
+from yuehengshi import models
 from yuehengshi.hard_task import eval_sets, hard_examples_from_rows, protocol_version, score_hard_output
 from utils.sft_utils import (
-    generate_and_score, load_saved_lora_model, load_tokenizer, prepare_or_load_splits,
+    generate_and_score, prepare_or_load_splits,
     resolve_device, select_stratified_subset, set_seed, write_json,
 )
 
@@ -33,9 +39,12 @@ DEFAULT_SFT = ROOT / "yuehengshi" / "outputs" / "gpt2_sft_hard_pilot" / "best_ad
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--model", choices=tuple(models.MODELS), default="gpt2")
     p.add_argument("--version", choices=("v1", "v2"), default="v1")
     p.add_argument("--rl-keys", choices=("seen", "random"), default="seen",
                    help="v2 only: key names used in RL prompts (random = fresh names from RANDOM_KEY_POOL)")
+    p.add_argument("--rl-templates", choices=("seen", "mixed"), default="seen",
+                   help="v2 only: mixed = seen wordings plus training-only V2_RL_TEMPLATES (never evaluated)")
     p.add_argument("--run-name", default=None, help="output folder name under yuehengshi/outputs")
     p.add_argument("--sft-adapter", type=Path, default=DEFAULT_SFT)
     p.add_argument("--num-prompts", type=int, default=512)
@@ -45,6 +54,11 @@ def parse_args():
     p.add_argument("--max-new-tokens", type=int, default=48)
     p.add_argument("--lr", type=float, default=2e-5)
     p.add_argument("--beta", type=float, default=0.01)
+    p.add_argument("--reward", choices=("shaped", "binary"), default="shaped",
+                   help="shaped = 0.1 valid JSON + 0.2 schema + 0.7 label accuracy; binary = 1 if fully correct")
+    p.add_argument("--advantage", choices=("group", "rft"), default="group",
+                   help="group = GRPO (reward - group mean) / group std; rft = only fully correct samples")
+    p.add_argument("--device", default="auto", help="auto, cpu, mps or cuda")
     p.add_argument("--micro-batch", type=int, default=16)
     p.add_argument("--eval-every", type=int, default=16)
     p.add_argument("--val-subset-size", type=int, default=256)
@@ -67,7 +81,7 @@ def subset_eval(model, tokenizer, samples, taxonomy, device):
 def main():
     args = parse_args()
     set_seed(args.seed if args.train_seed is None else args.train_seed)
-    device = resolve_device("auto")
+    device = resolve_device(args.device)
     out = args.output_dir or ROOT / "yuehengshi" / "outputs" / (args.run_name or "gpt2_grpo_hard_pilot")
     out.mkdir(parents=True, exist_ok=True)
 
@@ -75,13 +89,16 @@ def main():
     taxonomy = bundle["taxonomy"]
     rl_rows = select_stratified_subset(bundle["partitions"]["rl"], args.num_prompts, seed=args.seed)
     rl_examples = hard_examples_from_rows(rl_rows, taxonomy, seed=args.seed, version=args.version,
-                                          keys=args.rl_keys)
+                                          keys=args.rl_keys, templates=args.rl_templates)
     sets = eval_sets(bundle["val_samples"], taxonomy, seed=args.seed, version=args.version)
     val_subset = next(iter(sets.values()))[: args.val_subset_size]
 
-    tokenizer = load_tokenizer()
-    policy = load_saved_lora_model(args.sft_adapter, device=device, is_trainable=True)
-    reference = load_saved_lora_model(args.sft_adapter, device=device)
+    tokenizer = models.load_tokenizer(args.model)
+    models.apply_prompt_format(args.model, tokenizer, rl_examples)  # chat template for Qwen; no-op for GPT-2
+    for samples in sets.values():
+        models.apply_prompt_format(args.model, tokenizer, samples)
+    policy = models.load_lora(args.model, args.sft_adapter, device, is_trainable=True)
+    reference = models.load_lora(args.model, args.sft_adapter, device)
     for param in reference.parameters():
         param.requires_grad_(False)
     policy.eval()  # dropout off; LoRA weights still receive gradients
@@ -92,8 +109,9 @@ def main():
     steps = len(rl_examples) // args.prompts_per_step
     if args.max_steps:
         steps = min(steps, args.max_steps)
-    print(f"GRPO | device={device} | prompts={len(rl_examples)} | steps={steps} | "
-          f"B={args.prompts_per_step} G={args.group_size} lr={args.lr} beta={args.beta}", flush=True)
+    print(f"{'RFT' if args.advantage == 'rft' else 'GRPO'} | device={device} | prompts={len(rl_examples)} | "
+          f"steps={steps} | B={args.prompts_per_step} G={args.group_size} lr={args.lr} beta={args.beta} | "
+          f"reward={args.reward}", flush=True)
 
     history = [{"step": 0, **subset_eval(policy, tokenizer, val_subset, taxonomy, device)}]
     print("step 0 val_subset", history[-1], flush=True)
@@ -105,8 +123,14 @@ def main():
                         temperature=args.temperature, max_new_tokens=args.max_new_tokens)
         targets = [ex["target"] for ex in chunk for _ in range(args.group_size)]
         scores = [score_hard_output(text, target, taxonomy) for text, target in zip(batch["texts"], targets)]
-        rewards = torch.tensor([s["reward"] for s in scores], dtype=torch.float32, device=device)
+        correct = torch.tensor([float(s["all_correct"]) for s in scores], dtype=torch.float32, device=device)
+        if args.reward == "binary":
+            rewards = correct
+        else:
+            rewards = torch.tensor([s["reward"] for s in scores], dtype=torch.float32, device=device)
         advantages, has_signal = group_advantages(rewards, args.group_size)
+        if args.advantage == "rft":
+            advantages = rft_advantages(correct)
         stats = grpo_step(policy, reference, optimizer, batch, advantages, beta=args.beta,
                           micro_batch=args.micro_batch)
         record = {
@@ -114,6 +138,7 @@ def main():
             "mean_reward": rewards.mean().item(),
             "sample_all_correct": sum(s["all_correct"] for s in scores) / len(scores),
             "groups_with_signal": has_signal.float().mean().item(),
+            "groups_with_correct": correct.view(-1, args.group_size).amax(dim=1).mean().item(),
             "mean_completion_tokens": batch["completion_mask"].sum(dim=1).float().mean().item(),
             **stats,
             "seconds": round(time.perf_counter() - tick, 1),
@@ -137,7 +162,7 @@ def main():
     results = {}
     if not args.skip_full_eval:
         del reference
-        final = load_saved_lora_model(adapter_dir, device=device)
+        final = models.load_lora(args.model, adapter_dir, device)
         for name, samples in sets.items():
             print(f"\nEvaluating GRPO adapter on {name} ({len(samples)})...", flush=True)
             metrics, _ = generate_and_score(final, tokenizer, samples, taxonomy, device, batch_size=32,
@@ -146,7 +171,8 @@ def main():
             print(name, json.dumps(metrics["rates"]), "reward", round(metrics["mean_reward"], 4), flush=True)
 
     write_json(out / "summary.json", {
-        "protocol": protocol_version(args.version), "method": "grpo", "device": str(device),
+        "protocol": protocol_version(args.version), "method": "rft" if args.advantage == "rft" else "grpo",
+        "device": str(device),
         "sft_adapter": str(args.sft_adapter), "config": {k: str(v) for k, v in vars(args).items()},
         "rl_source_ids": [ex["source_id"] for ex in rl_examples], "steps": steps,
         "val_subset_history": history, **results,
