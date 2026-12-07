@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StructRL Presentation</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+html, body { margin:0; background:#2B2F36; }
+.deck { display:flex; flex-direction:column; align-items:center; gap:24px; padding:24px 0; }
+.frame { width:calc(1920px * var(--s, 0.5)); height:calc(1080px * var(--s, 0.5)); overflow:hidden; box-shadow:0 4px 24px rgba(0,0,0,.35); }
+.frame > section { width:1920px; height:1080px; box-sizing:border-box; position:relative; overflow:hidden; transform:scale(var(--s, 0.5)); transform-origin:0 0; }
+section aside { display:none; }
+.notes { width:calc(1920px * var(--s, 0.5)); box-sizing:border-box; font:15px/1.5 Inter, Arial, sans-serif; color:#D6DAE1; }
+.notes summary { cursor:pointer; color:#9FB4D3; }
+section { padding:128px; background:#F7F6F2; color:#14213D; font-family:'Inter', Arial, sans-serif; display:flex; flex-direction:column; }
+section.dark { background:#14213D; color:#F7F6F2; }
+section.footed { padding:128px 128px 160px; }
+h1, h2, h3 { font-family:'Space Grotesk', Arial, sans-serif; margin:0; }
+h2 { font-size:64px; line-height:1.1; font-weight:700; color:#14213D; margin:0 0 40px; }
+h3 { font-size:40px; line-height:1.15; font-weight:700; color:#14213D; }
+p { margin:0; }
+.eyebrow { font-size:24px; line-height:1.2; letter-spacing:0.12em; text-transform:uppercase; font-weight:600; color:#1F63B8; margin:0 0 16px; }
+.mono { font-family:'JetBrains Mono', 'Courier New', monospace; }
+.spacer { flex:1; }
+.footer { position:absolute; left:128px; bottom:64px; width:1664px; font-size:24px; line-height:1.2; color:#5A6475; }
+
+/* cover */
+.cover .eyebrow { color:#8DBBF2; }
+.cover h1 { font-size:104px; line-height:1.05; font-weight:700; color:#F7F6F2; max-width:1600px; }
+.cover-sub { font-size:44px; line-height:1.25; color:#C9D3E3; margin-top:32px; max-width:1400px; }
+.cover-chip { margin-top:56px; align-self:flex-start; font-size:32px; line-height:1.3; color:#F2C14E; background:#1E2E52; border:2px solid #2C3F6B; border-radius:12px; padding:20px 32px; }
+.names { font-size:32px; line-height:1.3; font-weight:600; color:#F7F6F2; }
+.affil { font-size:24px; line-height:1.3; color:#AEB9CC; margin-top:8px; }
+
+/* task */
+.two { display:flex; gap:80px; }
+.col-left { width:860px; display:flex; flex-direction:column; }
+.col-right { flex:1; display:flex; flex-direction:column; }
+.label { font-size:24px; line-height:1.3; font-weight:600; color:#5A6475; text-transform:uppercase; letter-spacing:0.08em; margin-bottom:12px; }
+.msg { font-family:'Space Grotesk', Arial, sans-serif; font-size:44px; line-height:1.2; color:#14213D; margin-bottom:36px; }
+.code { font-size:28px; line-height:1.3; color:#14213D; background:#ECEAE3; border-left:8px solid #1F63B8; border-radius:8px; padding:20px 28px; align-self:flex-start; }
+.why { font-size:28px; line-height:1.45; color:#4A5568; margin-top:36px; }
+.formula { font-size:28px; line-height:1.3; color:#14213D; margin-bottom:20px; }
+.rung { margin-bottom:16px; }
+.rung-row { display:flex; justify-content:space-between; }
+.rung-name { font-size:24px; line-height:1.3; color:#14213D; }
+.rung-val { font-size:24px; line-height:1.3; font-weight:600; color:#14213D; }
+.track { height:18px; background:#E3E1DA; border-radius:9px; margin-top:8px; }
+.fill { height:18px; background:#14213D; border-radius:9px; }
+.fill.full { background:#1F63B8; }
+.facts { display:flex; gap:40px; margin-top:auto; border-top:2px solid #DCD9D0; padding-top:24px; }
+.fact { flex:1; }
+.fact-k { font-size:24px; line-height:1.3; font-weight:600; color:#1F63B8; text-transform:uppercase; letter-spacing:0.08em; }
+.fact-v { font-size:26px; line-height:1.4; color:#14213D; margin-top:6px; }
+
+/* methods */
+.start { display:flex; align-items:center; gap:28px; background:#14213D; border-radius:12px; padding:20px 32px; margin-bottom:32px; }
+.start-k { font-size:24px; line-height:1.3; font-weight:600; letter-spacing:0.1em; text-transform:uppercase; color:#F2C14E; }
+.start-v { font-size:28px; line-height:1.3; color:#F7F6F2; }
+.cards { display:flex; gap:40px; }
+.card { flex:1; display:flex; flex-direction:column; background:#FDFCF9; border:2px solid #DCD9D0; border-top:10px solid #9AA3AD; border-radius:12px; padding:28px 36px 32px; }
+.card.dpo { border-top-color:#1BAF7A; }
+.card.grpo { border-top-color:#EBA300; }
+.card.ppo { border-top-color:#8E5BD0; }
+.tag { font-size:24px; line-height:1.3; font-weight:600; letter-spacing:0.1em; text-transform:uppercase; color:#5A6475; margin-bottom:6px; }
+.card-text { font-size:28px; line-height:1.4; color:#4A5568; margin-top:16px; }
+.cost { font-size:24px; line-height:1.3; font-weight:600; color:#14213D; margin-top:auto; padding-top:20px; }
+.budget { margin-top:32px; display:flex; gap:48px; border-top:2px solid #DCD9D0; padding-top:24px; }
+.budget-item { font-size:26px; line-height:1.3; color:#14213D; }
+
+/* results */
+.results { display:flex; gap:56px; }
+.chart { width:1100px; height:620px; }
+.callouts { flex:1; display:flex; flex-direction:column; gap:36px; }
+.big { font-family:'Space Grotesk', Arial, sans-serif; font-size:64px; line-height:1.05; font-weight:700; color:#9A6B00; }
+.big.dpo { color:#127A55; }
+.big-text { font-size:24px; line-height:1.4; color:#4A5568; margin-top:8px; }
+
+/* takeaways */
+.lessons { display:flex; flex-direction:column; gap:36px; }
+.lesson { display:flex; gap:40px; align-items:flex-start; }
+.num { font-family:'Space Grotesk', Arial, sans-serif; font-size:44px; line-height:1.1; font-weight:700; color:#1F63B8; width:80px; }
+.lesson-body { flex:1; }
+.lesson-text { font-size:28px; line-height:1.4; color:#4A5568; margin-top:8px; }
+.band { margin-top:auto; background:#14213D; border-radius:16px; padding:32px 40px; }
+.band-k { font-size:24px; line-height:1.3; font-weight:600; letter-spacing:0.1em; text-transform:uppercase; color:#F2C14E; }
+.band-v { font-size:32px; line-height:1.35; color:#F7F6F2; margin-top:8px; }
+.band-next { font-size:24px; line-height:1.35; color:#AEB9CC; margin-top:12px; }
+
+/* takeaways with GPT-2 panel */
+.split { display:flex; gap:72px; }
+.gpt2 { width:780px; display:flex; flex-direction:column; }
+.panel-title { font-family:'Space Grotesk', Arial, sans-serif; font-size:32px; line-height:1.2; font-weight:700; color:#14213D; }
+.panel-sub { font-size:24px; line-height:1.3; color:#5A6475; margin-top:4px; margin-bottom:24px; }
+.bar-row { margin-bottom:14px; }
+.bar-head { display:flex; justify-content:space-between; }
+.bar-name { font-size:24px; line-height:1.3; color:#14213D; }
+.bar-val { font-size:24px; line-height:1.3; font-weight:600; color:#14213D; }
+.bar-val.best { color:#9A6B00; }
+.bar-track { height:28px; background:#E3E1DA; border-radius:6px; margin-top:6px; }
+.bar { height:28px; border-radius:6px; background:#9AA3AD; }
+.bar.sft { background:#2A78D6; }
+.bar.grpo { background:#EBA300; }
+.lessons-r { flex:1; display:flex; flex-direction:column; gap:32px; }
+.lesson-title { font-family:'Space Grotesk', Arial, sans-serif; font-size:32px; line-height:1.15; font-weight:700; color:#14213D; }
+.lesson-note { font-size:24px; line-height:1.4; color:#4A5568; margin-top:6px; }
+.num.sm { font-size:32px; width:56px; }
+.band.compact { display:flex; gap:28px; align-items:baseline; padding:24px 36px; }
+.band.compact .band-v { font-size:28px; margin-top:0; }
+.band.compact .band-k { white-space:nowrap; }
+
+@media print {
+  @page { size:1920px 1080px; margin:0; }
+  html, body { background:none; }
+  .deck { display:block; padding:0; }
+  .frame { width:1920px; height:1080px; box-shadow:none; page-break-after:always; break-after:page; }
+  .frame > section { transform:none; }
+  .notes { display:none; }
+}
+</style>
+</head>
+<body>
+<div class="deck">
+<div class="frame"><section id="cover" class="dark cover" data-transition="fade">
+<p class="eyebrow">ECE1508 · Reinforcement Learning · Final project</p>
+<h1>Beyond Supervised Fine-Tuning</h1>
+<p class="cover-sub">DPO, GRPO and PPO for strict structured classification with small language models</p>
+<p class="cover-chip mono">{"category": "play", "intent": "play_music"}</p>
+<div class="spacer"></div>
+<p class="names">Kaiwei Zhang · Yueheng Shi · Zishi Yang</p>
+<p class="affil">Department of Electrical and Computer Engineering, University of Toronto</p>
+<aside>(~20 s) Hi, we’re Kaiwei, Yueheng and Zishi. Our project asks one question: can reinforcement learning from a cheap, programmatic reward make small language models better at strict structured output than supervised fine-tuning alone? We compare three RL methods, DPO, GRPO and PPO, on a JSON classification task across three model sizes.</aside>
+</section></div>
+<div class="frame"><section id="task" data-transition="fade">
+<p class="eyebrow">Problem</p>
+<h2>The output must parse <i>and</i> be right</h2>
+<div class="two">
+<div class="col-left">
+<p class="label">Message</p>
+<p class="msg">“play next song”</p>
+<p class="label">Required output: this object and nothing else</p>
+<p class="code mono">{"category": "play", "intent": "play_music"}</p>
+<p class="why">SFT imitates gold tokens and never sees its own mistakes. A parser plus a label check is a free, exact reward, so we can train on the model’s own samples.</p>
+</div>
+<div class="col-right">
+<p class="label">Shaped reward</p>
+<p class="formula mono">R = 0.1·P + 0.2·P·S + 0.7·P·S·A</p>
+<div class="rung"><div class="rung-row"><p class="rung-name">Invalid JSON</p><p class="rung-val">0</p></div><div class="track"><div class="fill" style="width:0%"></div></div></div>
+<div class="rung"><div class="rung-row"><p class="rung-name">Valid JSON, wrong schema</p><p class="rung-val">0.1</p></div><div class="track"><div class="fill" style="width:10%"></div></div></div>
+<div class="rung"><div class="rung-row"><p class="rung-name">Right schema, both labels wrong</p><p class="rung-val">0.3</p></div><div class="track"><div class="fill" style="width:30%"></div></div></div>
+<div class="rung"><div class="rung-row"><p class="rung-name">One label right</p><p class="rung-val">0.65</p></div><div class="track"><div class="fill" style="width:65%"></div></div></div>
+<div class="rung"><div class="rung-row"><p class="rung-name">All correct</p><p class="rung-val">1.0</p></div><div class="track"><div class="fill full" style="width:100%"></div></div></div>
+</div>
+</div>
+<div class="facts">
+<div class="fact"><p class="fact-k">Data</p><p class="fact-v">SFT on Bitext (27 intents), RL on MASSIVE (60 intents, 11,473 prompts)</p></div>
+<div class="fact"><p class="fact-k">Models</p><p class="fact-v">GPT-2 124M · Gemma 3 1B · Gemma 4 E2B, all LoRA r = 8</p></div>
+<div class="fact"><p class="fact-k">Scoring</p><p class="fact-v">Strict parser, greedy decoding, no repair or constrained decoding</p></div>
+</div>
+<aside>(~60 s) Models behind software interfaces must return output that a strict parser accepts and that carries the right content. Our task: classify a message and return only a JSON object with a category and an intent. We score with no repair and no constrained decoding, so a Markdown fence or one extra sentence fails. That scorer gives us an exact reward for free: 0 for invalid JSON, 0.1 for a wrong schema, 0.3 once the schema is right, and up to 1 as the labels become correct. We first fine-tune on Bitext customer support, where SFT already reaches over 99 percent, so there is no headroom left. The RL comparison therefore moves to MASSIVE, a new label space with 18 scenarios and 60 intents. We study three sizes: GPT-2 124M, Gemma 3 1B and Gemma 4 E2B, all with LoRA.</aside>
+</section></div>
+<div class="frame"><section id="methods" data-transition="fade">
+<p class="eyebrow">Method</p>
+<h2>Three RL methods, one starting point</h2>
+<div class="start"><p class="start-k">Start</p><p class="start-v">Bitext LoRA SFT adapter, also the frozen reference policy for the KL penalty</p></div>
+<div class="cards">
+<div class="card dpo">
+<p class="tag">Offline</p>
+<h3>DPO</h3>
+<p class="card-text">Sample 8 answers per prompt from the frozen SFT adapter once, then train on best-vs-worst pairs.</p>
+<p class="cost">≈1.1–1.2 h on one A100</p>
+</div>
+<div class="card grpo">
+<p class="tag">On-policy</p>
+<h3>GRPO</h3>
+<p class="card-text">Each step: 8 prompts × 8 samples from the current policy. Advantage = reward standardized within the group.</p>
+<p class="cost">≈2.2–2.9 h on one A100</p>
+</div>
+<div class="card ppo">
+<p class="tag">On-policy</p>
+<h3>PPO</h3>
+<p class="card-text">Same rollouts as GRPO, but a learned value head with GAE and a clipped surrogate, 2 epochs per batch.</p>
+<p class="cost">≈3.5–4.3 h on one A100</p>
+</div>
+</div>
+<div class="budget">
+<p class="budget-item">Same <b>11,473</b> prompts</p>
+<p class="budget-item">Same <b>91,784</b> samples (≈1.42M tokens)</p>
+<p class="budget-item">Same strict reward</p>
+<p class="budget-item">Written from scratch in PyTorch + PEFT</p>
+</div>
+<aside>(~60 s) All three methods start from the same Bitext SFT adapter, which is also the frozen reference for the KL penalty. DPO is offline: we sample eight answers per prompt from the frozen adapter once, and train on best-versus-worst pairs. GRPO is on-policy: every step samples eight answers for each of eight prompts from the current policy, and uses each answer’s reward, standardized within its group, as the advantage. PPO uses exactly GRPO’s rollouts but learns a value head, with GAE and clipping, so GRPO and PPO differ only in the baseline. The key point is the matched budget: every method sees the same prompts and draws the same 91,784 samples, so the comparison is fair. DPO is cheapest, PPO most expensive.</aside>
+</section></div>
+<div class="frame"><section id="results" class="footed" data-transition="fade">
+<p class="eyebrow">Results · all-correct % on MASSIVE dev (2,033 messages)</p>
+<h2>GRPO &gt; PPO &gt; DPO on both Gemma models</h2>
+<div class="results">
+<svg class="chart" width="1100" height="620" viewBox="0 0 1100 620" aria-label="Bar chart of all-correct accuracy on MASSIVE dev. Gemma 4 E2B: SFT 68.0, DPO 79.1, PPO 81.3, GRPO 85.1. Gemma 3 1B: SFT 41.7, DPO 54.2, PPO 56.1, GRPO 78.5. GPT-2 124M: warm-up SFT 34.6, DPO to be added, PPO to be added, GRPO 68.0.">
+<g font-family="Space Grotesk, Arial, sans-serif" font-size="28" font-weight="700" fill="#14213D">
+<text x="20" y="36">Gemma 4 E2B</text>
+<text x="380" y="36">Gemma 3 1B</text>
+<text x="740" y="36">GPT-2 124M</text>
+</g>
+<rect x="837" y="60" width="64" height="480" fill="#ECEAE3" stroke="#9AA3AD" stroke-width="2" stroke-dasharray="6 6"/>
+<rect x="919" y="60" width="64" height="480" fill="#ECEAE3" stroke="#9AA3AD" stroke-width="2" stroke-dasharray="6 6"/>
+<g font-family="Inter, Arial, sans-serif" font-size="24" font-weight="600" fill="#5A6475" text-anchor="middle">
+<text x="869" y="308">TBD</text>
+<text x="951" y="308">TBD</text>
+</g>
+<line x1="35" y1="213.7" x2="345" y2="213.7" stroke="#9AA3AD" stroke-width="2" stroke-dasharray="8 8"/>
+<line x1="395" y1="340" x2="705" y2="340" stroke="#9AA3AD" stroke-width="2" stroke-dasharray="8 8"/>
+<line x1="755" y1="373.9" x2="1065" y2="373.9" stroke="#9AA3AD" stroke-width="2" stroke-dasharray="8 8"/>
+<rect x="35" y="213.7" width="64" height="326.3" fill="#2A78D6"/>
+<rect x="117" y="160.6" width="64" height="379.4" fill="#1BAF7A"/>
+<rect x="199" y="150" width="64" height="390" fill="#8E5BD0"/>
+<rect x="281" y="131.8" width="64" height="408.2" fill="#EBA300"/>
+<rect x="395" y="340" width="64" height="200" fill="#2A78D6"/>
+<rect x="477" y="280" width="64" height="260" fill="#1BAF7A"/>
+<rect x="559" y="270.9" width="64" height="269.1" fill="#8E5BD0"/>
+<rect x="641" y="163.2" width="64" height="376.8" fill="#EBA300"/>
+<rect x="755" y="373.9" width="64" height="166.1" fill="#2A78D6"/>
+<rect x="1001" y="213.6" width="64" height="326.4" fill="#EBA300"/>
+<line x1="20" y1="540" x2="360" y2="540" stroke="#14213D" stroke-width="2"/>
+<line x1="380" y1="540" x2="720" y2="540" stroke="#14213D" stroke-width="2"/>
+<line x1="740" y1="540" x2="1080" y2="540" stroke="#14213D" stroke-width="2"/>
+<g font-family="Space Grotesk, Arial, sans-serif" font-size="26" font-weight="700" fill="#14213D" text-anchor="middle">
+<text x="67" y="201.7">68.0</text>
+<text x="149" y="120.6">79.1</text>
+<text x="231" y="110">81.3</text>
+<text x="313" y="91.8">85.1</text>
+<text x="427" y="328">41.7</text>
+<text x="509" y="240">54.2</text>
+<text x="591" y="230.9">56.1</text>
+<text x="673" y="123.2">78.5</text>
+<text x="787" y="361.9">34.6</text>
+<text x="1033" y="173.6">68.0</text>
+</g>
+<g font-family="Inter, Arial, sans-serif" font-size="24" fill="#5A6475" text-anchor="middle">
+<text x="149" y="148.6">+11.1</text>
+<text x="231" y="138">+13.3</text>
+<text x="509" y="268">+12.5</text>
+<text x="591" y="258.9">+14.4</text>
+</g>
+<g font-family="Inter, Arial, sans-serif" font-size="24" font-weight="600" fill="#9A6B00" text-anchor="middle">
+<text x="313" y="119.8">+17.1</text>
+<text x="673" y="151.2">+36.8</text>
+<text x="1033" y="201.6">+33.4</text>
+</g>
+<g font-family="Inter, Arial, sans-serif" font-size="24" fill="#4A5568" text-anchor="middle">
+<text x="67" y="576">SFT</text>
+<text x="149" y="576">DPO</text>
+<text x="231" y="576">PPO</text>
+<text x="313" y="576">GRPO</text>
+<text x="427" y="576">SFT</text>
+<text x="509" y="576">DPO</text>
+<text x="591" y="576">PPO</text>
+<text x="673" y="576">GRPO</text>
+<text x="787" y="576">SFT*</text>
+<text x="869" y="576">DPO</text>
+<text x="951" y="576">PPO</text>
+<text x="1033" y="576">GRPO</text>
+</g>
+</svg>
+<div class="callouts">
+<div><p class="big">+17.1 pp</p><p class="big-text">GRPO on Gemma 4 E2B: 68.0% → 85.1%. The schema was already valid, so the gain is mostly intent labels.</p></div>
+<div><p class="big">+36.8 pp</p><p class="big-text">GRPO on Gemma 3 1B: 41.7% → 78.5%. Schema errors drop from 439 to 3.</p></div>
+<div><p class="big dpo">24–33%</p><p class="big-text">Prompts that yield a DPO pair. SFT is nearly deterministic, so offline DPO runs short of signal.</p></div>
+</div>
+</div>
+<p class="footer">Dashed line = SFT start · *GPT-2 starts from a 594-row warm-up SFT · TBD = run in progress · one seed</p>
+<aside>(~90 s) This is all-correct accuracy on the 2,033 MASSIVE dev messages for all three models; the dashed line is each model’s SFT starting point. On both Gemma models every method improves significantly, and the ranking is the same: GRPO, then PPO, then DPO. On E2B the adapter already writes a valid schema, so the gains come from the labels, mostly intent; GRPO goes from 68 to 85 percent. On Gemma 3 1B the adapter still breaks the schema on 439 messages; GRPO cuts that to 3 and gains almost 37 points, more than twice its E2B gain. GPT-2’s Bitext adapter never writes a MASSIVE label, so it starts from a small warm-up SFT at 34.6 percent, and GRPO lifts it to 68; its DPO and PPO runs are still in progress. DPO lags on Gemma because the SFT adapter is nearly deterministic: only 24 to 33 percent of prompts produce two different answers to pair. Trade-offs: DPO is the cheapest, PPO regresses the fewest rows but costs about 1.5 times GRPO. All numbers are one seed on dev; the test split is held out.</aside>
+</section></div>
+<div class="frame"><section id="takeaways">
+<p class="eyebrow">Takeaways</p>
+<h2>What we learned</h2>
+<div class="lessons">
+<div class="lesson"><p class="num">01</p><div class="lesson-body"><h3>Smaller models gain more, if their samples vary in reward</h3><p class="lesson-text">GRPO adds +17.1 pp on E2B and +36.8 pp on Gemma 3 1B, closing the gap from 26.3 to 6.6 pp.</p></div></div>
+<div class="lesson"><p class="num">02</p><div class="lesson-body"><h3>No reward variance, no RL signal</h3><p class="lesson-text">GPT-2 emits no MASSIVE label, so every sample scores 0.1 and GRPO stays at 0% until a warm-up SFT.</p></div></div>
+<div class="lesson"><p class="num">03</p><div class="lesson-body"><h3>RL complements SFT rather than replacing it</h3><p class="lesson-text">On GPT-2, a matched SFT control (74.8%) beats GRPO (68.0%); GRPO after that SFT is best at 78.9%.</p></div></div>
+</div>
+<div class="band">
+<p class="band-k">Bottom line</p>
+<p class="band-v">A parser plus a label check is enough reward: GRPO gave the largest gains, PPO the fewest regressions, DPO the lowest cost.</p>
+<p class="band-next">Next: GPT-2 DPO and PPO · SFT control for Gemma · more seeds · held-out test split</p>
+</div>
+<aside>(~60 s) Three lessons. First, model size sets where SFT starts, and the start sets what RL can add: smaller models gain more, as long as their samples vary in reward. GRPO narrows the 1B model’s gap to E2B from 26 points to under 7. Second, with no reward variance there is nothing to learn from: GPT-2’s Bitext adapter never produces a MASSIVE label, so every sample earns 0.1 and a 1,205-step GRPO run stayed at zero, until a warm-up SFT on 594 rows. Third, on GPT-2 we ran a matched SFT control on the same rows: it beats GRPO, 74.8 against 68 percent, but GRPO on top of that SFT is the best run at 78.9. So RL complements SFT rather than replacing it. Bottom line: a parser plus a label check is an effective reward. Next we will add GPT-2’s DPO and PPO runs, an SFT control for Gemma, more seeds and a test-set evaluation. Thank you, we’re happy to take questions.</aside>
+</section></div>
+</div>
+<script>
+function fit() {
+  var s = Math.min((window.innerWidth - 48) / 1920, 1);
+  document.documentElement.style.setProperty('--s', s);
+}
+window.addEventListener('resize', fit); fit();
+document.querySelectorAll('.frame > section').forEach(function (sec) {
+  var a = sec.querySelector('aside');
+  if (!a) return;
+  var d = document.createElement('details');
+  d.className = 'notes';
+  d.innerHTML = '<summary>Speaker notes</summary>';
+  var p = document.createElement('p');
+  p.textContent = a.textContent;
+  d.appendChild(p);
+  sec.parentNode.after(d);
+});
+</script>
+</body>
+</html>
