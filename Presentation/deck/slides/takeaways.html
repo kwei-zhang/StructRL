@@ -1,0 +1,15 @@
+<section id="takeaways">
+<p class="eyebrow">Takeaways</p>
+<h2>What we learned</h2>
+<div class="lessons">
+<div class="lesson"><p class="num">01</p><div class="lesson-body"><h3>Smaller models gain more, if their samples vary in reward</h3><p class="lesson-text">GRPO adds +17.1 pp on E2B and +36.8 pp on Gemma 3 1B, closing the gap from 26.3 to 6.6 pp.</p></div></div>
+<div class="lesson"><p class="num">02</p><div class="lesson-body"><h3>No reward variance, no RL signal</h3><p class="lesson-text">GPT-2 emits no MASSIVE label, so every sample scores 0.1 and GRPO stays at 0% until a warm-up SFT.</p></div></div>
+<div class="lesson"><p class="num">03</p><div class="lesson-body"><h3>RL complements SFT rather than replacing it</h3><p class="lesson-text">On GPT-2, a matched SFT control (74.8%) beats GRPO (68.0%); GRPO after that SFT is best at 78.9%.</p></div></div>
+</div>
+<div class="band">
+<p class="band-k">Bottom line</p>
+<p class="band-v">A parser plus a label check is enough reward: GRPO gave the largest gains, PPO the fewest regressions, DPO the lowest cost.</p>
+<p class="band-next">Next: GPT-2 DPO and PPO · SFT control for Gemma · more seeds · held-out test split</p>
+</div>
+<aside>(~60 s) Three lessons. First, model size sets where SFT starts, and the start sets what RL can add: smaller models gain more, as long as their samples vary in reward. GRPO narrows the 1B model’s gap to E2B from 26 points to under 7. Second, with no reward variance there is nothing to learn from: GPT-2’s Bitext adapter never produces a MASSIVE label, so every sample earns 0.1 and a 1,205-step GRPO run stayed at zero, until a warm-up SFT on 594 rows. Third, on GPT-2 we ran a matched SFT control on the same rows: it beats GRPO, 74.8 against 68 percent, but GRPO on top of that SFT is the best run at 78.9. So RL complements SFT rather than replacing it. Bottom line: a parser plus a label check is an effective reward. Next we will add GPT-2’s DPO and PPO runs, an SFT control for Gemma, more seeds and a test-set evaluation. Thank you, we’re happy to take questions.</aside>
+</section>

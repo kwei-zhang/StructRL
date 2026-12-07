@@ -1,0 +1,32 @@
+<section id="methods" data-transition="fade">
+<p class="eyebrow">Method</p>
+<h2>Three RL methods, one starting point</h2>
+<div class="start"><p class="start-k">Start</p><p class="start-v">Bitext LoRA SFT adapter, also the frozen reference policy for the KL penalty</p></div>
+<div class="cards">
+<div class="card dpo">
+<p class="tag">Offline</p>
+<h3>DPO</h3>
+<p class="card-text">Sample 8 answers per prompt from the frozen SFT adapter once, then train on best-vs-worst pairs.</p>
+<p class="cost">≈1.1–1.2 h on one A100</p>
+</div>
+<div class="card grpo">
+<p class="tag">On-policy</p>
+<h3>GRPO</h3>
+<p class="card-text">Each step: 8 prompts × 8 samples from the current policy. Advantage = reward standardized within the group.</p>
+<p class="cost">≈2.2–2.9 h on one A100</p>
+</div>
+<div class="card ppo">
+<p class="tag">On-policy</p>
+<h3>PPO</h3>
+<p class="card-text">Same rollouts as GRPO, but a learned value head with GAE and a clipped surrogate, 2 epochs per batch.</p>
+<p class="cost">≈3.5–4.3 h on one A100</p>
+</div>
+</div>
+<div class="budget">
+<p class="budget-item">Same <b>11,473</b> prompts</p>
+<p class="budget-item">Same <b>91,784</b> samples (≈1.42M tokens)</p>
+<p class="budget-item">Same strict reward</p>
+<p class="budget-item">Written from scratch in PyTorch + PEFT</p>
+</div>
+<aside>(~60 s) All three methods start from the same Bitext SFT adapter, which is also the frozen reference for the KL penalty. DPO is offline: we sample eight answers per prompt from the frozen adapter once, and train on best-versus-worst pairs. GRPO is on-policy: every step samples eight answers for each of eight prompts from the current policy, and uses each answer’s reward, standardized within its group, as the advantage. PPO uses exactly GRPO’s rollouts but learns a value head, with GAE and clipping, so GRPO and PPO differ only in the baseline. The key point is the matched budget: every method sees the same prompts and draws the same 91,784 samples, so the comparison is fair. DPO is cheapest, PPO most expensive.</aside>
+</section>

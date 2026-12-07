@@ -1,0 +1,28 @@
+<section id="task" data-transition="fade">
+<p class="eyebrow">Problem</p>
+<h2>The output must parse <i>and</i> be right</h2>
+<div class="two">
+<div class="col-left">
+<p class="label">Message</p>
+<p class="msg">“play next song”</p>
+<p class="label">Required output: this object and nothing else</p>
+<p class="code mono">{"category": "play", "intent": "play_music"}</p>
+<p class="why">SFT imitates gold tokens and never sees its own mistakes. A parser plus a label check is a free, exact reward, so we can train on the model’s own samples.</p>
+</div>
+<div class="col-right">
+<p class="label">Shaped reward</p>
+<p class="formula mono">R = 0.1·P + 0.2·P·S + 0.7·P·S·A</p>
+<div class="rung"><div class="rung-row"><p class="rung-name">Invalid JSON</p><p class="rung-val">0</p></div><div class="track"><div class="fill" style="width:0%"></div></div></div>
+<div class="rung"><div class="rung-row"><p class="rung-name">Valid JSON, wrong schema</p><p class="rung-val">0.1</p></div><div class="track"><div class="fill" style="width:10%"></div></div></div>
+<div class="rung"><div class="rung-row"><p class="rung-name">Right schema, both labels wrong</p><p class="rung-val">0.3</p></div><div class="track"><div class="fill" style="width:30%"></div></div></div>
+<div class="rung"><div class="rung-row"><p class="rung-name">One label right</p><p class="rung-val">0.65</p></div><div class="track"><div class="fill" style="width:65%"></div></div></div>
+<div class="rung"><div class="rung-row"><p class="rung-name">All correct</p><p class="rung-val">1.0</p></div><div class="track"><div class="fill full" style="width:100%"></div></div></div>
+</div>
+</div>
+<div class="facts">
+<div class="fact"><p class="fact-k">Data</p><p class="fact-v">SFT on Bitext (27 intents), RL on MASSIVE (60 intents, 11,473 prompts)</p></div>
+<div class="fact"><p class="fact-k">Models</p><p class="fact-v">GPT-2 124M · Gemma 3 1B · Gemma 4 E2B, all LoRA r = 8</p></div>
+<div class="fact"><p class="fact-k">Scoring</p><p class="fact-v">Strict parser, greedy decoding, no repair or constrained decoding</p></div>
+</div>
+<aside>(~60 s) Models behind software interfaces must return output that a strict parser accepts and that carries the right content. Our task: classify a message and return only a JSON object with a category and an intent. We score with no repair and no constrained decoding, so a Markdown fence or one extra sentence fails. That scorer gives us an exact reward for free: 0 for invalid JSON, 0.1 for a wrong schema, 0.3 once the schema is right, and up to 1 as the labels become correct. We first fine-tune on Bitext customer support, where SFT already reaches over 99 percent, so there is no headroom left. The RL comparison therefore moves to MASSIVE, a new label space with 18 scenarios and 60 intents. We study three sizes: GPT-2 124M, Gemma 3 1B and Gemma 4 E2B, all with LoRA.</aside>
+</section>
