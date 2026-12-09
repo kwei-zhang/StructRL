@@ -23,7 +23,9 @@ Methods:
 
 - DPO   On-policy pairs: 8 samples per prompt from the frozen SFT adapter (temperature 1, the PPO sampler),
         best vs worst by the strict reward, prompts without a reward difference dropped; then DPO
-        (utils/dpo_utils.train_dpo) against the frozen SFT adapter. No gold answers are used.
+        (utils/dpo_utils.train_dpo) against the frozen SFT adapter. No gold answers are used. As the Gemma
+        MASSIVE DPO (utils/gemma_dpo.py): linear lr warm-up over 10% of the updates then cosine decay, and on
+        MASSIVE the epoch with the best dev[:256] score (all correct + 1e-4 x mean reward) is kept.
 - SFT control  (`run_sft_control`) LoRA SFT on the gold answers of the same pool DPO and PPO train on, from
         the same adapter: what the pool gives without RL. Its adapter can start DPO or PPO in turn
         ("SFT then PPO"), on the same pool.
@@ -127,7 +129,7 @@ class Task:
     dpo_examples: Callable          # max_prompts -> formatted examples
     ppo_examples: Callable          # max_prompts -> formatted examples, in training order
     reference_dir: Path             # the SFT adapter's predictions.jsonl and metrics.json on eval_samples
-    select: str = "last"            # PPO checkpoint: "last", or "best" on eval_samples[:val_subset_size]
+    select: str = "last"            # PPO checkpoint / DPO epoch: "last", or "best" on eval_samples[:val_subset_size]
     pool_note: str = ""
 
 
@@ -416,10 +418,13 @@ class DPOConfig:
     temperature: float = 1.0
     gen_batch_size: int = 16         # prompts per generate() call
     beta: float = 0.1
-    learning_rate: float = 5e-6
-    epochs: int = 1
+    learning_rate: float = 1e-5      # the Gemma MASSIVE DPO settings (utils/gemma_dpo.DPOConfig)
+    epochs: int = 2
     batch_size: int = 4              # pairs per micro-batch
-    grad_accum_steps: int = 1        # micro-batches per optimizer step
+    grad_accum_steps: int = 4        # micro-batches per optimizer step (16 pairs, as Gemma)
+    warmup_ratio: float = 0.1        # linear lr warm-up over this share of the updates, as Gemma
+    cosine: bool = True              # then cosine decay to 0, as Gemma (False: constant lr after warm-up)
+    val_subset_size: int = 256       # dev[:256] after each epoch picks the kept epoch (MASSIVE)
     eval_batch_size: int = 32
 
     def candidates_name(self):
@@ -537,21 +542,47 @@ def run_dpo(config, sft_dir, root, task):
     for parameter in reference.parameters():
         parameter.requires_grad_(False)
     policy = load_adapter(adapter, device, trainable=True)
-    print(f"DPO on {task.name}: {len(pairs)} pairs | beta {config.beta} | lr {config.learning_rate} | "
-          f"{config.epochs} epoch(s) | {config.batch_size} x {config.grad_accum_steps} pairs per step", flush=True)
+    print(f"DPO on {task.name}: {len(pairs)} pairs | beta {config.beta} | lr {config.learning_rate} "
+          f"(warm-up {config.warmup_ratio:g}{', cosine' if config.cosine else ''}) | {config.epochs} epoch(s) | "
+          f"{config.batch_size} x {config.grad_accum_steps} pairs per step | keeps the {task.select} epoch", flush=True)
+    size = config.val_subset_size
+    initial = subset_eval(policy, tokenizer, task, size, config.eval_batch_size)
+    print(f"Epoch 0 (SFT adapter): {task.eval_split}[:{size}] all correct {initial['all_correct']:.2%}", flush=True)
+    best = {"score": None, "epoch": None}
+
+    def on_epoch_end(epoch, model):
+        # As utils/gemma_dpo.py: score every epoch on dev[:256]; the latest epoch wins ties; epoch 0 is not a choice.
+        result = subset_eval(model, tokenizer, task, size, config.eval_batch_size)
+        score = result["all_correct"] + 1e-4 * result["mean_reward"]
+        note = ""
+        if task.select == "best" and (best["score"] is None or score >= best["score"]):
+            best.update(score=score, epoch=epoch)
+            if (run_dir / "best_adapter").exists():
+                shutil.rmtree(run_dir / "best_adapter")
+            model.save_pretrained(run_dir / "best_adapter")
+            note = " (best so far, saved)"
+        print(f"Epoch {epoch}: {task.eval_split}[:{size}] all correct {result['all_correct']:.2%} | "
+              f"schema {result['schema_compliant']:.2%} | reward {result['mean_reward']:.3f}{note}", flush=True)
+        return {"subset_eval": result}
+
     training = train_dpo(policy, reference, tokenizer, pairs, beta=config.beta, learning_rate=config.learning_rate,
                          epochs=config.epochs, batch_size=config.batch_size, seed=config.seed,
-                         grad_accum_steps=config.grad_accum_steps)
-    print(f"Final train loss {training['final_train_loss']:.4f} | positive margins "
+                         grad_accum_steps=config.grad_accum_steps, warmup_ratio=config.warmup_ratio,
+                         cosine=config.cosine, on_epoch_end=on_epoch_end)
+    training.update(subset_eval_epoch_0=initial, best_epoch=best["epoch"])
+    print(f"Last epoch: train loss {training['final_train_loss']:.4f} | positive margins "
           f"{training['positive_train_margin_rate']:.1%} | {training['training_seconds']:.0f}s", flush=True)
-    policy.save_pretrained(run_dir / "adapter")
+    policy.save_pretrained(run_dir / "adapter")      # the last epoch
     tokenizer.save_pretrained(run_dir / "adapter")
     write_json(run_dir / "training.json", {**training, "pair_stats": stats})
     del policy, reference
-    restored = load_adapter(run_dir / "adapter", device)
-    print(f"Evaluating the DPO adapter on {task.eval_split}...", flush=True)
+    selected = run_dir / ("best_adapter" if best["epoch"] is not None else "adapter")
+    selected_epoch = best["epoch"] or config.epochs
+    restored = load_adapter(selected, device)
+    print(f"Evaluating {selected.name} (epoch {selected_epoch} of {config.epochs}) on {task.eval_split}...", flush=True)
     metrics, versus = evaluate(restored, tokenizer, task, run_dir / "eval", config.eval_batch_size)
-    finish(run_dir, "dpo", task, run_config, sft_dir, metrics, versus, {"pair_stats": stats, "training": training})
+    finish(run_dir, "dpo", task, run_config, sft_dir, metrics, versus,
+           {"pair_stats": stats, "training": training, "selected_epoch": selected_epoch})
     return run_dir
 
 

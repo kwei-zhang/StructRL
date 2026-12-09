@@ -49,7 +49,7 @@ method_text = {
     "sft": """**MASSIVE warm-up SFT** (`zishi/gpt2_rl.ensure_massive_sft`): LoRA SFT continued from the GPT-2 Bitext adapter on the gold answers of the selected MASSIVE messages. Its training messages are recorded in the run's `run_config.json`, and the MASSIVE DPO and PPO notebooks leave them out of their prompt pool.
 
 **SFT control** (`zishi/gpt2_rl.run_sft_control`): from the warm-up adapter, LoRA SFT on the gold answers of the whole DPO / PPO pool (`CONTROL_EPOCHS` passes at `CONTROL_LR`, 16 rows per update; the best epoch on dev[:256] is kept), then all of dev, compared row by row with the warm-up adapter. Yueheng's GPT-2 controls used lr 2e-4 (the SFT rate) and 1e-5 (the RL rate). An interrupted control trains again from the start.""",
-    "dpo": f"""**DPO** (`zishi/gpt2_rl.run_dpo`): the frozen SFT adapter samples 8 answers for {pool} (temperature 1, the same sampler as PPO). Each answer is scored with the strict reward; the best and the worst distinct answers become a (chosen, rejected) pair, and messages whose answers all score the same are dropped. DPO then trains a copy of the SFT adapter against the frozen SFT adapter (`utils/dpo_utils.train_dpo`). The last epoch is kept.""",
+    "dpo": f"""**DPO** (`zishi/gpt2_rl.run_dpo`): the frozen SFT adapter samples 8 answers for {pool} (temperature 1, the same sampler as PPO). Each answer is scored with the strict reward; the best and the worst distinct answers become a (chosen, rejected) pair, and messages whose answers all score the same are dropped. DPO then trains a copy of the SFT adapter against the frozen SFT adapter (`utils/dpo_utils.train_dpo`). {"As the Gemma MASSIVE DPO (`utils/gemma_dpo.py`): beta 0.1, lr 1e-5 with a linear warm-up over 10% of the updates and cosine decay, 16 pairs per update, 2 epochs, and the epoch with the best dev[:256] score is kept." if MASSIVE else "The last epoch is kept."}""",
     "ppo": f"""**PPO** (`zishi/gpt2_rl.run_ppo`): Yueheng's GPT-2 PPO (`yuehengshi/ppo_utils.py`, whose GAE, value head, and targets come from `utils/gemma_rl.py`). Each step samples 8 answers for each of 8 messages from {pool} with the current policy, scores them with the strict reward, and makes 2 clipped updates with a learned value head (the first 20 steps train only the value head). A per-token KL penalty keeps the policy near the frozen SFT adapter; {steps}. {"The checkpoint with the best dev[:256] score is kept, as in the Gemma GRPO and PPO runs." if MASSIVE else "The final checkpoint is kept."}""",
 }[METHOD]
 
@@ -90,7 +90,9 @@ BETA = 0.1
 LEARNING_RATE = {"1e-5" if MASSIVE else "5e-6"}       # {"the Gemma MASSIVE DPO rate" if MASSIVE else "the best rate of the earlier GPT-2 DPO pilot; 2e-5 hurt there"}
 EPOCHS = {2 if MASSIVE else 1}
 BATCH_SIZE = 4             # pairs per micro-batch (MASSIVE prompts are long; 4 fits a T4)
-GRAD_ACCUM = {4 if MASSIVE else 1}             # micro-batches per optimizer step{" (16 pairs per step, as the Gemma MASSIVE DPO)" if MASSIVE else ""}'''
+GRAD_ACCUM = {4 if MASSIVE else 1}             # micro-batches per optimizer step{" (16 pairs per step, as the Gemma MASSIVE DPO)" if MASSIVE else ""}
+WARMUP_RATIO = {"0.1" if MASSIVE else "0.0"}         # linear lr warm-up over this share of the updates{" (Gemma MASSIVE DPO)" if MASSIVE else " (the GPT-2 pilot: constant lr)"}
+{("COSINE = " + str(MASSIVE)).ljust(27)}# cosine decay to 0 after the warm-up{" (Gemma MASSIVE DPO)" if MASSIVE else ""}'''
 else:
     settings = f'''# PPO (zishi/gpt2_rl.PPOConfig); the other PPO settings are Yueheng's GPT-2 / Kaiwei's Gemma defaults
 MAX_PROMPTS = None         # None: {"every train message not used by the MASSIVE SFT -> 1,299 steps" if MASSIVE else "all 3,871 `rl` messages -> 483 steps"}; an int: fewer
@@ -250,15 +252,15 @@ if RUN_SFT_CONTROL:
     free_memory()
 ''')
 elif METHOD == "dpo":
-    md("""
+    md(f"""
 ## 5. DPO
 
-Candidates are sampled in batches and saved after each batch, so a disconnect loses at most one batch. Pair statistics (retention, prompts dropped because all answers were identical or tied, the candidates' mean reward) print before training. Training restarts from the SFT adapter if interrupted. The adapter is then evaluated on the full evaluation set and compared row by row with the SFT adapter.
+Candidates are sampled in batches and saved after each batch, so a disconnect loses at most one batch. Pair statistics (retention, prompts dropped because all answers were identical or tied, the candidates' mean reward) print before training. Training restarts from the SFT adapter if interrupted (the saved candidates and pairs are reused). After each epoch the adapter is scored on the first 256 evaluation messages; {"the best epoch (all correct, then mean reward; the later epoch on a tie) is kept, as in the Gemma DPO" if MASSIVE else "the last epoch is kept"}. It is then evaluated on the full evaluation set and compared row by row with the SFT adapter.
 """)
     code('''
 dpo_config = g.DPOConfig(max_prompts=MAX_PROMPTS, num_candidates=NUM_CANDIDATES, temperature=TEMPERATURE,
                          beta=BETA, learning_rate=LEARNING_RATE, epochs=EPOCHS, batch_size=BATCH_SIZE,
-                         grad_accum_steps=GRAD_ACCUM)
+                         grad_accum_steps=GRAD_ACCUM, warmup_ratio=WARMUP_RATIO, cosine=COSINE)
 DPO_DIR = g.run_dpo(dpo_config, SFT_DIR, OUT_ROOT, task)
 print("Run folder:", DPO_DIR)
 free_memory()
