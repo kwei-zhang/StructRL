@@ -585,7 +585,9 @@ class PPOConfig:
     eval_batch_size: int = 32
 
     def run_name(self):
-        suffix = (f"_n{self.max_prompts}" if self.max_prompts else "") + (f"_s{self.max_steps}" if self.max_steps else "")
+        # `_e<k>` only when ppo_epochs is not the default 2, so the folders of the earlier runs keep their names.
+        suffix = ((f"_e{self.ppo_epochs}" if self.ppo_epochs != 2 else "")
+                  + (f"_n{self.max_prompts}" if self.max_prompts else "") + (f"_s{self.max_steps}" if self.max_steps else ""))
         return (f"gpt2_ppo_p{self.prompts_per_step}_g{self.group_size}_kl{self.kl_coef:g}_lr{self.learning_rate:g}"
                 f"{suffix}")
 
