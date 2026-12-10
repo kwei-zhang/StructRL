@@ -1,0 +1,27 @@
+{
+  "status": "complete",
+  "evaluated": 2033,
+  "expected": 2033,
+  "counts": {
+    "json_valid": 2033,
+    "schema_compliant": 2023,
+    "category_correct": 1748,
+    "intent_correct": 1525,
+    "all_correct": 1525
+  },
+  "rates": {
+    "json_valid": 1.0,
+    "schema_compliant": 0.9950811608460404,
+    "category_correct": 0.8598130841121495,
+    "intent_correct": 0.750122970978849,
+    "all_correct": 0.750122970978849
+  },
+  "mean_reward": 0.8612887358583374,
+  "failure_counts": {
+    "wrong_label": 498,
+    "schema_violation": 10
+  },
+  "length_limit_count": 0,
+  "generation_seconds": 109.67801091000001,
+  "updated_at_utc": "2026-12-06T17:08:59.453523+00:00"
+}

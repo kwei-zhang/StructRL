@@ -1,6 +1,7 @@
 """Candidate sampling, preference selection, and GPT-2 DPO training."""
 
 import json
+import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -88,9 +89,17 @@ def dpo_loss(policy_logps, reference_logps, beta):
     return -F.logsigmoid(beta * margin), margin
 
 
-def train_dpo(policy, reference, tokenizer, pairs, *, beta, learning_rate, epochs, batch_size, seed):
-    """Optimize only the policy adapter. Cache reference scores once for the fixed pairs."""
-    if not pairs or min(beta, learning_rate, epochs, batch_size) <= 0:
+def train_dpo(policy, reference, tokenizer, pairs, *, beta, learning_rate, epochs, batch_size, seed,
+              grad_accum_steps=1, warmup_ratio=0.0, cosine=False, on_epoch_end=None):
+    """Optimize only the policy adapter. Cache reference scores once for the fixed pairs.
+
+    Each optimizer step averages `grad_accum_steps` micro-batches of `batch_size` pairs (1: one batch per step).
+    The defaults keep a constant learning rate. `warmup_ratio=0.1, cosine=True` is the Gemma MASSIVE DPO schedule
+    (`utils/gemma_dpo.py`): linear warm-up over 10% of the updates, then cosine decay to 0.
+    `on_epoch_end(epoch, policy)`, if given, runs after each epoch (e.g. a dev-subset evaluation that keeps the
+    best epoch); a dict it returns is stored in that epoch's history record.
+    """
+    if not pairs or min(beta, learning_rate, epochs, batch_size, grad_accum_steps) <= 0:
         raise ValueError("DPO needs preference pairs and positive training settings.")
     if any(p.requires_grad for p in reference.parameters()):
         raise ValueError("The reference model must be frozen.")
@@ -99,6 +108,13 @@ def train_dpo(policy, reference, tokenizer, pairs, *, beta, learning_rate, epoch
     policy.eval()
     reference.eval()
     optimizer = torch.optim.AdamW(parameters, lr=learning_rate, weight_decay=0.0)
+    total_updates = epochs * -(-math.ceil(len(pairs) / batch_size) // grad_accum_steps)
+    scheduler = None
+    if warmup_ratio > 0 or cosine:
+        from transformers import get_constant_schedule_with_warmup, get_cosine_schedule_with_warmup
+        warmup = max(1, round(total_updates * warmup_ratio)) if warmup_ratio > 0 else 0
+        scheduler = (get_cosine_schedule_with_warmup(optimizer, warmup, total_updates) if cosine
+                     else get_constant_schedule_with_warmup(optimizer, warmup))
     generator = torch.Generator().manual_seed(seed)
     reference_scores = []
     start = perf_counter()
@@ -113,19 +129,29 @@ def train_dpo(policy, reference, tokenizer, pairs, *, beta, learning_rate, epoch
     for epoch in range(epochs):
         order = torch.randperm(len(pairs), generator=generator)
         total_loss = 0.0
-        for indices in order.split(batch_size):
-            batch = preference_batch([pairs[i] for i in indices.tolist()], tokenizer, policy.device)
-            ref_logps = reference_scores[indices].T.reshape(-1).to(policy.device)
-            losses, _ = dpo_loss(completion_logps(policy, batch), ref_logps, beta)
-            loss = losses.mean()
-            if not torch.isfinite(loss):
-                raise FloatingPointError("Non-finite DPO loss")
+        micro_batches = order.split(batch_size)
+        for first in range(0, len(micro_batches), grad_accum_steps):
+            group = micro_batches[first:first + grad_accum_steps]
+            rows = sum(len(indices) for indices in group)
             optimizer.zero_grad(set_to_none=True)
-            loss.backward()
+            for indices in group:
+                batch = preference_batch([pairs[i] for i in indices.tolist()], tokenizer, policy.device)
+                ref_logps = reference_scores[indices].T.reshape(-1).to(policy.device)
+                losses, _ = dpo_loss(completion_logps(policy, batch), ref_logps, beta)
+                # Weight each micro-batch by its share of pairs, so the step loss is the mean over all of them.
+                loss = losses.sum() / rows
+                if not torch.isfinite(loss):
+                    raise FloatingPointError("Non-finite DPO loss")
+                loss.backward()
+                total_loss += losses.detach().sum().item()
             torch.nn.utils.clip_grad_norm_(parameters, max_norm=1.0, error_if_nonfinite=True)
             optimizer.step()
-            total_loss += losses.detach().sum().item()
-        history.append({"epoch": epoch + 1, "mean_step_loss": total_loss / len(pairs)})
+            if scheduler is not None:
+                scheduler.step()
+        record = {"epoch": epoch + 1, "mean_step_loss": total_loss / len(pairs)}
+        if on_epoch_end is not None:
+            record.update(on_epoch_end(epoch + 1, policy) or {})
+        history.append(record)
 
     with torch.no_grad():
         final_losses, final_margins = [], []
@@ -137,7 +163,7 @@ def train_dpo(policy, reference, tokenizer, pairs, *, beta, learning_rate, epoch
             final_margins.append(margins.cpu())
     return {
         "history": history,
-        "optimizer_steps": epochs * ((len(pairs) + batch_size - 1) // batch_size),
+        "optimizer_steps": total_updates,
         "final_train_loss": torch.cat(final_losses).mean().item(),
         "positive_train_margin_rate": (torch.cat(final_margins) > 0).float().mean().item(),
         "training_seconds": perf_counter() - start,

@@ -1,0 +1,42 @@
+{
+  "history": [
+    {
+      "epoch": 1,
+      "mean_step_loss": 0.3175538186427172,
+      "subset_eval": {
+        "all_correct": 0.01171875,
+        "schema_compliant": 0.0546875,
+        "mean_reward": 0.12734375
+      }
+    },
+    {
+      "epoch": 2,
+      "mean_step_loss": 0.12565435184791438,
+      "subset_eval": {
+        "all_correct": 0.0078125,
+        "schema_compliant": 0.015625,
+        "mean_reward": 0.0990234375
+      }
+    }
+  ],
+  "optimizer_steps": 1314,
+  "final_train_loss": 0.12014468014240265,
+  "positive_train_margin_rate": 0.9723941087722778,
+  "training_seconds": 7026.145481414,
+  "subset_eval_epoch_0": {
+    "all_correct": 0.37890625,
+    "schema_compliant": 0.953125,
+    "mean_reward": 0.6416015625
+  },
+  "best_epoch": 1,
+  "pair_stats": {
+    "prompts": 10875,
+    "pairs": 10505,
+    "retention_rate": 0.9659770114942529,
+    "dropped_identical": 150,
+    "dropped_tied_reward": 220,
+    "mean_distinct_per_prompt": 5.833563218390805,
+    "candidate_mean_reward": 0.4282252873563218,
+    "candidate_all_correct_rate": 0.19125287356321838
+  }
+}

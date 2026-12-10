@@ -1,0 +1,163 @@
+{
+  "status": "complete",
+  "method": "ppo",
+  "task": "massive",
+  "eval_split": "massive_dev",
+  "config": {
+    "seed": 42,
+    "max_prompts": null,
+    "prompts_per_step": 8,
+    "group_size": 8,
+    "temperature": 1.0,
+    "learning_rate": 5e-05,
+    "kl_coef": 0.05,
+    "gamma": 1.0,
+    "lam": 0.95,
+    "ppo_epochs": 2,
+    "clip_eps": 0.2,
+    "value_clip": 0.2,
+    "vf_coef": 0.5,
+    "value_lr": 0.0001,
+    "value_hidden": 256,
+    "critic_warmup_steps": 20,
+    "max_steps": null,
+    "val_subset_size": 256,
+    "task": "massive",
+    "select": "best",
+    "sft_adapter_sha256": "4bdc22dfeacaa52bca04c99c4c34ff03cd218de1756f6e1486bfaeff85c5cb7c",
+    "source_ids_sha256": "efa37da304f1f6f3ab6ec6cd0faffc9ebfef04f160ef3041163f4772c3ebebc1",
+    "steps": 1359,
+    "max_new_tokens": 64,
+    "sampler": "temperature, top_k 0, top_p 1"
+  },
+  "sft_dir": "/content/drive/MyDrive/StructRL_colab/outputs/gpt2/massive/sft_control/gpt2_sft_medium_full_massive_pi10/gpt2_sft_medium_full_massive_pi10_ctrl_lr0.0002_1ep",
+  "evaluation": {
+    "rates": {
+      "json_valid": 1.0,
+      "schema_compliant": 0.9970486965076242,
+      "category_correct": 0.8652238071815052,
+      "intent_correct": 0.793408755533694,
+      "all_correct": 0.793408755533694
+    },
+    "mean_reward": 0.8795868175110674,
+    "failure_counts": {
+      "wrong_label": 414,
+      "schema_violation": 6
+    },
+    "length_limit_count": 0
+  },
+  "vs_sft": {
+    "delta_pp": {
+      "json_valid": 0.0,
+      "schema_compliant": 0.2,
+      "category_correct": 0.54,
+      "intent_correct": 4.33,
+      "all_correct": 4.33
+    },
+    "paired": {
+      "metric": "all_correct",
+      "rows": 2033,
+      "fixed": 157,
+      "regressed": 69,
+      "net": 88,
+      "sign_test_p": 4.614611441415274e-09
+    }
+  },
+  "steps": 1359,
+  "selected_adapter": "best_adapter",
+  "selected_step": 1300,
+  "mean_groups_with_signal": 0.2601177336276674,
+  "final_kl": 0.016830832312458924,
+  "subset_evals": [
+    {
+      "step": 0,
+      "all_correct": 0.80078125,
+      "schema_compliant": 0.9921875,
+      "mean_reward": 0.8890625
+    },
+    {
+      "step": 100,
+      "all_correct": 0.765625,
+      "schema_compliant": 1.0,
+      "mean_reward": 0.8755859375
+    },
+    {
+      "step": 200,
+      "all_correct": 0.78515625,
+      "schema_compliant": 0.99609375,
+      "mean_reward": 0.87890625
+    },
+    {
+      "step": 300,
+      "all_correct": 0.77734375,
+      "schema_compliant": 1.0,
+      "mean_reward": 0.8783203125
+    },
+    {
+      "step": 400,
+      "all_correct": 0.82421875,
+      "schema_compliant": 1.0,
+      "mean_reward": 0.898828125
+    },
+    {
+      "step": 500,
+      "all_correct": 0.78125,
+      "schema_compliant": 0.99609375,
+      "mean_reward": 0.87890625
+    },
+    {
+      "step": 600,
+      "all_correct": 0.82421875,
+      "schema_compliant": 1.0,
+      "mean_reward": 0.8974609375
+    },
+    {
+      "step": 700,
+      "all_correct": 0.796875,
+      "schema_compliant": 1.0,
+      "mean_reward": 0.882421875
+    },
+    {
+      "step": 800,
+      "all_correct": 0.8046875,
+      "schema_compliant": 1.0,
+      "mean_reward": 0.887890625
+    },
+    {
+      "step": 900,
+      "all_correct": 0.8125,
+      "schema_compliant": 0.99609375,
+      "mean_reward": 0.889453125
+    },
+    {
+      "step": 1000,
+      "all_correct": 0.8203125,
+      "schema_compliant": 0.99609375,
+      "mean_reward": 0.8912109375
+    },
+    {
+      "step": 1100,
+      "all_correct": 0.8046875,
+      "schema_compliant": 0.9921875,
+      "mean_reward": 0.8822265625
+    },
+    {
+      "step": 1200,
+      "all_correct": 0.84375,
+      "schema_compliant": 1.0,
+      "mean_reward": 0.909765625
+    },
+    {
+      "step": 1300,
+      "all_correct": 0.84375,
+      "schema_compliant": 1.0,
+      "mean_reward": 0.904296875
+    },
+    {
+      "step": 1359,
+      "all_correct": 0.82421875,
+      "schema_compliant": 1.0,
+      "mean_reward": 0.89609375
+    }
+  ]
+}

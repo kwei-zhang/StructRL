@@ -1,0 +1,53 @@
+{
+  "mode": "pilot",
+  "device": "cuda",
+  "train_examples": 1080,
+  "best_epoch": 3,
+  "training_seconds": 216.58,
+  "adapter_dir": "/content/drive/MyDrive/StructRL_colab/outputs/gpt2/sft/gpt2_sft_medium_pilot/best_adapter",
+  "last_eval_record": {
+    "epoch": 3,
+    "global_step": 204,
+    "train_loss": 0.158618,
+    "epoch_seconds": 62.99,
+    "eval_split": "val_subset",
+    "eval_size": 256,
+    "rates": {
+      "json_valid": 1.0,
+      "schema_compliant": 0.94921875,
+      "category_correct": 0.85546875,
+      "intent_correct": 0.5859375,
+      "all_correct": 0.5703125
+    },
+    "mean_reward": 0.7779296875,
+    "length_limit_count": 0
+  },
+  "full_validation_metrics": {
+    "status": "complete",
+    "evaluated": 2687,
+    "expected": 2687,
+    "counts": {
+      "json_valid": 2687,
+      "schema_compliant": 2544,
+      "category_correct": 2271,
+      "intent_correct": 1456,
+      "all_correct": 1428
+    },
+    "rates": {
+      "json_valid": 1.0,
+      "schema_compliant": 0.9467807964272423,
+      "category_correct": 0.8451804986974321,
+      "intent_correct": 0.5418682545589877,
+      "all_correct": 0.5314477112020841
+    },
+    "mean_reward": 0.7597134350576851,
+    "failure_counts": {
+      "wrong_label": 1116,
+      "schema_violation": 143
+    },
+    "length_limit_count": 0,
+    "generation_seconds": 94.52356243800034,
+    "updated_at_utc": "2026-12-03T04:49:02.361948+00:00"
+  },
+  "original_gpt2_baseline_rates": null
+}

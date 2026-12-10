@@ -115,7 +115,7 @@ def completion_loss(model, batch):
     return F.cross_entropy(logits.reshape(-1, logits.shape[-1]), labels.reshape(-1), ignore_index=-100)
 
 
-def evaluate(model, tokenizer, samples, taxonomy, stop_ids, batch_size):
+def evaluate(model, tokenizer, samples, taxonomy, stop_ids, batch_size, scorer=score_output):
     texts = hb.render_prompts(tokenizer, samples)
     rows = []
     tick = time.perf_counter()
@@ -123,7 +123,7 @@ def evaluate(model, tokenizer, samples, taxonomy, stop_ids, batch_size):
         decoded = hb.generate_outputs(model, tokenizer, texts[start:start + batch_size], stop_ids)
         for item, (text, generated, hit) in zip(samples[start:start + batch_size], decoded):
             rows.append({"output": text, "generated_tokens": generated, "hit_length_limit": hit,
-                         **score_output(text, item["target"], taxonomy)})
+                         **scorer(text, item["target"], taxonomy)})
     return summarize(rows, len(samples), time.perf_counter() - tick)
 
 
@@ -136,8 +136,24 @@ def select_training_examples(config, bundle):
     return [format_sft_example(row, taxonomy) for row in rows]
 
 
-def train(config, output_dir, sample_dir, splits_dir=DEFAULT_SPLITS_DIR, csv_path=None):
-    """Train once; rerunning after a completed run skips straight to its saved results."""
+def medium_data(config, bundle):
+    """Bitext Medium training examples and the checkpoint-selection pool (the default for train())."""
+    train_examples = select_training_examples(config, bundle)
+    val_subset = bundle["val_samples"][:config.val_subset_size]
+    eval_pool, eval_name = (train_examples, "train_sanity") if config.mode == "sanity" else (val_subset, "val_subset")
+    return {"train_examples": train_examples, "eval_pool": eval_pool, "eval_name": eval_name,
+            "scorer": score_output, "run_config": {}}
+
+
+def train(config, output_dir, sample_dir, splits_dir=DEFAULT_SPLITS_DIR, csv_path=None, build_data=None,
+          init_adapter=None):
+    """Train once; rerunning after a completed run skips straight to its saved results.
+
+    `build_data(config, bundle)` returns the training examples, the checkpoint-selection pool,
+    its name, the scorer, and extra run-config keys; it defaults to `medium_data`. With
+    `init_adapter`, training continues that LoRA adapter (and its LoRA configuration)
+    instead of starting a fresh one.
+    """
     out = Path(output_dir)
     history_path = out / "training_history.json"
     if history_path.exists() and json.loads(history_path.read_text()).get("status") == "complete":
@@ -157,9 +173,9 @@ def train(config, output_dir, sample_dir, splits_dir=DEFAULT_SPLITS_DIR, csv_pat
         seed=config.seed,
     )
     taxonomy = bundle["taxonomy"]
-    train_examples = select_training_examples(config, bundle)
-    val_subset = bundle["val_samples"][:config.val_subset_size]
-    eval_pool, eval_name = (train_examples, "train_sanity") if config.mode == "sanity" else (val_subset, "val_subset")
+    data = (build_data or medium_data)(config, bundle)
+    train_examples, eval_pool, eval_name = data["train_examples"], data["eval_pool"], data["eval_name"]
+    scorer = data["scorer"]
 
     end_of_turn = hb.settings_for(config.model_id)["end_of_turn"]
     tokenizer = hb.load_tokenizer(config.model_id, config.revision)
@@ -174,16 +190,23 @@ def train(config, output_dir, sample_dir, splits_dir=DEFAULT_SPLITS_DIR, csv_pat
         raise ValueError(f"{end_of_turn} is not a generation stop token; training and decoding would disagree")
     if config.gradient_checkpointing:
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
-    model = get_peft_model(model, LoraConfig(
-        task_type=TaskType.CAUSAL_LM, r=config.lora_r, lora_alpha=config.lora_alpha,
-        lora_dropout=config.lora_dropout, bias="none", target_modules=config.target_modules,
-    ))
+    if init_adapter is not None:
+        from peft import PeftModel
+        model = PeftModel.from_pretrained(model, str(init_adapter), is_trainable=True)
+    else:
+        model = get_peft_model(model, LoraConfig(
+            task_type=TaskType.CAUSAL_LM, r=config.lora_r, lora_alpha=config.lora_alpha,
+            lora_dropout=config.lora_dropout, bias="none", target_modules=config.target_modules,
+        ))
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
     total = sum(p.numel() for p in model.parameters())
     print(f"Mode={config.mode} | train={len(records)} | trainable={trainable:,}/{total:,} "
           f"({100 * trainable / total:.3f}%) | batch {config.batch_size}x{config.grad_accum_steps}", flush=True)
 
+    init = ({"init_adapter": str(init_adapter), "init_adapter_sha256": hb.adapter_fingerprint(init_adapter)}
+            if init_adapter is not None else {})
     write_json(out / "run_config.json", {
+        **data["run_config"], **init,
         "model_id": config.model_id, "model_revision": config.revision, "dtype": "bfloat16",
         "attn_implementation": hb.attn_implementation(config.model_id), "val_sample_sha256": manifest["sample_sha256"],
         "train_format": (f"Chat template user turn (enable_thinking=False) + target JSON + {end_of_turn}; "
@@ -237,7 +260,7 @@ def train(config, output_dir, sample_dir, splits_dir=DEFAULT_SPLITS_DIR, csv_pat
                     break
         train_seconds = time.perf_counter() - tick
         model.eval()
-        metrics = evaluate(model, tokenizer, eval_pool, taxonomy, stop_ids, config.eval_batch_size)
+        metrics = evaluate(model, tokenizer, eval_pool, taxonomy, stop_ids, config.eval_batch_size, scorer)
         record = {
             "epoch": epoch, "global_step": step, "train_loss": round(loss_sum / max(1, micro), 6),
             "train_seconds": round(train_seconds, 2), "eval_split": eval_name, "eval_size": len(eval_pool),

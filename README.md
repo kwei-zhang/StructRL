@@ -15,7 +15,7 @@ The design, the reward, and the to-do list are in [PLAN.md](PLAN.md).
 | --- | --- |
 | `baseline/<Model>/` | Baseline notebooks: zero-shot on Bitext, and the MASSIVE starting points for DPO/GRPO/PPO (`MASSIVE/`). See [baseline/README.md](baseline/README.md) |
 | `train/<method>/<Model>/` | Training notebooks and entry points for each method (`sft`, `dpo`, `grpo`, `ppo`); see [train/README.md](train/README.md) |
-| `utils/` | Shared code: prompts and strict scorer (`baseline_utils`), data splits (`data_utils`), GPT-2 SFT/DPO/GRPO (`sft_utils`, `dpo_utils`, `grpo_utils`), the Gemma 4 runner, SFT trainer, MASSIVE DPO trainer, and MASSIVE GRPO/PPO trainer (`gemma_baseline`, `gemma_sft`, `gemma_dpo`, `gemma_rl`), and MASSIVE loading and runner (`massive_utils`, `massive_baseline`) |
+| `utils/` | Shared code: prompts and strict scorer (`baseline_utils`), data splits (`data_utils`), GPT-2 SFT/DPO/GRPO (`sft_utils`, `dpo_utils`, `grpo_utils`), the Gemma 4 runner, SFT trainer, MASSIVE DPO trainer, and MASSIVE GRPO/PPO trainer (`gemma_baseline`, `gemma_sft`, `gemma_dpo`, `gemma_rl`), MASSIVE loading and runner (`massive_utils`, `massive_baseline`), and Hard v2 on Gemma (`gemma_hard`) |
 | `data/splits/` | Tracked split manifests. Raw data is downloaded into the git-ignored `data/raw/` |
 | `yuehengshi/` | Yueheng's own work: a Hard task variant, Qwen2.5-0.5B, and random-key GRPO. See [yuehengshi/README.md](yuehengshi/README.md) |
 
@@ -50,6 +50,7 @@ In VS Code, select `.venv/bin/python` as the notebook kernel. GPT-2 weights come
 | MASSIVE DPO | Gemma 4 E2B / Gemma 3 1B | [Colab_DPO_Gemma_E2B.ipynb](train/dpo/Gemma4_E2B/Colab_DPO_Gemma_E2B.ipynb) / [Colab_DPO_Gemma3_1B.ipynb](train/dpo/Gemma3_1B/Colab_DPO_Gemma3_1B.ipynb), or `python -m utils.gemma_dpo --model e2b --sft-adapter <best_adapter>` |
 | MASSIVE GRPO | Gemma 4 E2B / Gemma 3 1B | [Colab_GRPO_Gemma_E2B.ipynb](train/grpo/Gemma4_E2B/Colab_GRPO_Gemma_E2B.ipynb) / [Colab_GRPO_Gemma3_1B.ipynb](train/grpo/Gemma3_1B/Colab_GRPO_Gemma3_1B.ipynb), or `python -m utils.gemma_rl --method grpo --model e2b --sft-adapter <best_adapter>` |
 | MASSIVE PPO | Gemma 4 E2B / Gemma 3 1B | [Colab_PPO_Gemma_E2B.ipynb](train/ppo/Gemma4_E2B/Colab_PPO_Gemma_E2B.ipynb) / [Colab_PPO_Gemma3_1B.ipynb](train/ppo/Gemma3_1B/Colab_PPO_Gemma3_1B.ipynb), or `python -m utils.gemma_rl --method ppo --model e2b --sft-adapter <best_adapter>` |
+| Hard v2 (zero-shot, SFT, GRPO, PPO, DPO, SFT control) | Gemma 4 E2B | [Colab_Hard_Gemma_E2B.ipynb](train/hard/Gemma4_E2B/Colab_Hard_Gemma_E2B.ipynb), or `python -m utils.gemma_hard <stage> --model e2b` |
 
 ## Results
 
