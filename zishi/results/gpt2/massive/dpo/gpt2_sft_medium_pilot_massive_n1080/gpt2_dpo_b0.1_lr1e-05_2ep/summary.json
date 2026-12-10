@@ -1,0 +1,82 @@
+{
+  "status": "complete",
+  "method": "dpo",
+  "task": "massive",
+  "eval_split": "massive_dev",
+  "config": {
+    "seed": 42,
+    "max_prompts": null,
+    "num_candidates": 8,
+    "temperature": 1.0,
+    "gen_batch_size": 16,
+    "beta": 0.1,
+    "learning_rate": 1e-05,
+    "epochs": 2,
+    "batch_size": 4,
+    "grad_accum_steps": 4,
+    "eval_batch_size": 32,
+    "task": "massive",
+    "sft_adapter_sha256": "cb3b7a1eef3e03321d77110d56a625af7134e37674723d2e84f61e7cf657ad06",
+    "pairs_sha256": "da5f86db05f2924bd45feddbcd7c2635e95fd7ab3b61d1f0b02916b155e3953c",
+    "pairs": 9601
+  },
+  "sft_dir": "/content/drive/MyDrive/StructRL_colab/outputs/gpt2/sft/gpt2_sft_medium_pilot_massive_n1080",
+  "evaluation": {
+    "rates": {
+      "json_valid": 0.9985243482538121,
+      "schema_compliant": 0.007870142646335464,
+      "category_correct": 0.5577963600590261,
+      "intent_correct": 0.007870142646335464,
+      "all_correct": 0.007870142646335464
+    },
+    "mean_reward": 0.10693556320708313,
+    "failure_counts": {
+      "schema_violation": 2014,
+      "invalid_json": 3
+    },
+    "length_limit_count": 0
+  },
+  "vs_sft": {
+    "delta_pp": {
+      "json_valid": -0.1,
+      "schema_compliant": -96.21,
+      "category_correct": -12.64,
+      "intent_correct": -47.57,
+      "all_correct": -47.52
+    },
+    "paired": {
+      "metric": "all_correct",
+      "rows": 2033,
+      "fixed": 1,
+      "regressed": 967,
+      "net": -966,
+      "sign_test_p": 7.7681565633947785e-289
+    }
+  },
+  "pair_stats": {
+    "prompts": 10393,
+    "pairs": 9601,
+    "retention_rate": 0.9237948619262966,
+    "dropped_identical": 509,
+    "dropped_tied_reward": 283,
+    "mean_distinct_per_prompt": 4.866833445588377,
+    "candidate_mean_reward": 0.5160095737515635,
+    "candidate_all_correct_rate": 0.28871596266717986
+  },
+  "training": {
+    "history": [
+      {
+        "epoch": 1,
+        "mean_step_loss": 0.3438624874144742
+      },
+      {
+        "epoch": 2,
+        "mean_step_loss": 0.1916126526721884
+      }
+    ],
+    "optimizer_steps": 1202,
+    "final_train_loss": 0.1683211326599121,
+    "positive_train_margin_rate": 0.9435475468635559,
+    "training_seconds": 2883.17377533
+  }
+}

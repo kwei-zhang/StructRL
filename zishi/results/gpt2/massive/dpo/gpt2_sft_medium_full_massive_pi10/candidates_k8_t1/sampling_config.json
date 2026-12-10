@@ -1,0 +1,14 @@
+{
+  "task": "massive",
+  "sft_adapter_sha256": "dd0f37395bb3f0580283b7b2484955dbe3d5a3b97d15cb092d93372db9e2889b",
+  "seed": 42,
+  "num_candidates": 8,
+  "temperature": 1.0,
+  "top_k": 0,
+  "top_p": 1.0,
+  "max_new_tokens": 64,
+  "gen_batch_size": 16,
+  "pool": "DPO, PPO and the SFT control: the MASSIVE `train` pool without the 594 warm-up SFT messages and messages with the same text (10,875 of 11,473 left)",
+  "source_ids_sha256": "1c3bcaf8e44398bd80146bd59a9b08382ca97919e9cf52d1fda14ac81cbe0539",
+  "prompts": 10875
+}

@@ -1,0 +1,164 @@
+{
+  "status": "complete",
+  "method": "ppo",
+  "task": "massive",
+  "eval_split": "massive_dev",
+  "config": {
+    "seed": 42,
+    "max_prompts": null,
+    "prompts_per_step": 8,
+    "group_size": 8,
+    "temperature": 1.0,
+    "learning_rate": 1e-05,
+    "kl_coef": 0.05,
+    "gamma": 1.0,
+    "lam": 0.95,
+    "ppo_epochs": 2,
+    "clip_eps": 0.2,
+    "value_clip": 0.2,
+    "vf_coef": 0.5,
+    "value_lr": 0.0001,
+    "value_hidden": 256,
+    "critic_warmup_steps": 20,
+    "max_steps": null,
+    "val_subset_size": 256,
+    "task": "massive",
+    "select": "best",
+    "sft_adapter_sha256": "dd0f37395bb3f0580283b7b2484955dbe3d5a3b97d15cb092d93372db9e2889b",
+    "source_ids_sha256": "efa37da304f1f6f3ab6ec6cd0faffc9ebfef04f160ef3041163f4772c3ebebc1",
+    "steps": 1359,
+    "max_new_tokens": 64,
+    "sampler": "temperature, top_k 0, top_p 1"
+  },
+  "sft_dir": "/content/drive/MyDrive/StructRL_colab/outputs/gpt2/sft/gpt2_sft_medium_full_massive_pi10",
+  "evaluation": {
+    "rates": {
+      "json_valid": 0.9985243482538121,
+      "schema_compliant": 0.9936055090998525,
+      "category_correct": 0.7909493359567142,
+      "intent_correct": 0.6050172159370388,
+      "all_correct": 0.6050172159370388
+    },
+    "mean_reward": 0.7866453516969996,
+    "failure_counts": {
+      "wrong_label": 790,
+      "schema_violation": 10,
+      "invalid_json": 3
+    },
+    "length_limit_count": 2
+  },
+  "vs_sft": {
+    "delta_pp": {
+      "json_valid": -0.05,
+      "schema_compliant": 4.77,
+      "category_correct": 17.02,
+      "intent_correct": 22.28,
+      "all_correct": 22.63
+    },
+    "paired": {
+      "metric": "all_correct",
+      "rows": 2033,
+      "fixed": 515,
+      "regressed": 55,
+      "net": 460,
+      "sign_test_p": 1.1557194854033215e-94
+    }
+  },
+  "steps": 1359,
+  "selected_adapter": "best_adapter",
+  "selected_step": 1300,
+  "mean_groups_with_signal": 0.5978660779985283,
+  "final_kl": 0.06635374046433613,
+  "subset_evals": [
+    {
+      "step": 0,
+      "all_correct": 0.37890625,
+      "schema_compliant": 0.953125,
+      "mean_reward": 0.6416015625
+    },
+    {
+      "step": 100,
+      "all_correct": 0.43359375,
+      "schema_compliant": 0.984375,
+      "mean_reward": 0.6861328125
+    },
+    {
+      "step": 200,
+      "all_correct": 0.46875,
+      "schema_compliant": 0.9921875,
+      "mean_reward": 0.71640625
+    },
+    {
+      "step": 300,
+      "all_correct": 0.4921875,
+      "schema_compliant": 0.9921875,
+      "mean_reward": 0.721875
+    },
+    {
+      "step": 400,
+      "all_correct": 0.515625,
+      "schema_compliant": 0.9921875,
+      "mean_reward": 0.7369140625
+    },
+    {
+      "step": 500,
+      "all_correct": 0.55078125,
+      "schema_compliant": 0.9921875,
+      "mean_reward": 0.7560546875
+    },
+    {
+      "step": 600,
+      "all_correct": 0.54296875,
+      "schema_compliant": 0.99609375,
+      "mean_reward": 0.752734375
+    },
+    {
+      "step": 700,
+      "all_correct": 0.55859375,
+      "schema_compliant": 0.9921875,
+      "mean_reward": 0.762890625
+    },
+    {
+      "step": 800,
+      "all_correct": 0.56640625,
+      "schema_compliant": 0.99609375,
+      "mean_reward": 0.7677734375
+    },
+    {
+      "step": 900,
+      "all_correct": 0.57421875,
+      "schema_compliant": 0.9921875,
+      "mean_reward": 0.765625
+    },
+    {
+      "step": 1000,
+      "all_correct": 0.59765625,
+      "schema_compliant": 0.99609375,
+      "mean_reward": 0.77734375
+    },
+    {
+      "step": 1100,
+      "all_correct": 0.61328125,
+      "schema_compliant": 0.99609375,
+      "mean_reward": 0.7923828125
+    },
+    {
+      "step": 1200,
+      "all_correct": 0.6328125,
+      "schema_compliant": 0.99609375,
+      "mean_reward": 0.79921875
+    },
+    {
+      "step": 1300,
+      "all_correct": 0.64453125,
+      "schema_compliant": 0.9921875,
+      "mean_reward": 0.8052734375
+    },
+    {
+      "step": 1359,
+      "all_correct": 0.625,
+      "schema_compliant": 0.98828125,
+      "mean_reward": 0.79765625
+    }
+  ]
+}

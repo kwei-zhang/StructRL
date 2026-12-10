@@ -1,0 +1,10 @@
+{
+  "prompts": 10875,
+  "pairs": 10505,
+  "retention_rate": 0.9659770114942529,
+  "dropped_identical": 150,
+  "dropped_tied_reward": 220,
+  "mean_distinct_per_prompt": 5.833563218390805,
+  "candidate_mean_reward": 0.4282252873563218,
+  "candidate_all_correct_rate": 0.19125287356321838
+}

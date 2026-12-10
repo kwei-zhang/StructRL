@@ -1,0 +1,24 @@
+{
+  "history": [
+    {
+      "epoch": 1,
+      "global_step": 680,
+      "train_loss": 0.183315,
+      "epoch_seconds": 1240.03,
+      "eval_split": "val_subset",
+      "eval_size": 256,
+      "rates": {
+        "json_valid": 0.99609375,
+        "schema_compliant": 0.99609375,
+        "category_correct": 0.73828125,
+        "intent_correct": 0.53515625,
+        "all_correct": 0.53515625
+      },
+      "mean_reward": 0.74453125,
+      "length_limit_count": 1
+    }
+  ],
+  "best_epoch": 1,
+  "global_steps": 680,
+  "training_seconds": 1257.018
+}
