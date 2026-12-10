@@ -123,6 +123,34 @@
       }
     }
   },
+  "PPO: gpt2_ppo_p8_g8_kl0.05_lr1e-05_e1": {
+    "folder": "/content/drive/MyDrive/StructRL_colab/outputs/gpt2/massive/ppo/gpt2_sft_medium_full_massive_pi10/gpt2_ppo_p8_g8_kl0.05_lr1e-05_e1",
+    "rates": {
+      "json_valid": 0.999508116084604,
+      "schema_compliant": 0.9901623216920806,
+      "category_correct": 0.7570093457943925,
+      "intent_correct": 0.5494343334972946,
+      "all_correct": 0.5494343334972946
+    },
+    "mean_reward": 0.7545499262174127,
+    "vs_sft": {
+      "delta_pp": {
+        "json_valid": 0.05,
+        "schema_compliant": 4.43,
+        "category_correct": 13.63,
+        "intent_correct": 16.72,
+        "all_correct": 17.07
+      },
+      "paired": {
+        "metric": "all_correct",
+        "rows": 2033,
+        "fixed": 401,
+        "regressed": 54,
+        "net": 347,
+        "sign_test_p": 1.3845425703893734e-66
+      }
+    }
+  },
   "PPO: gpt2_ppo_p8_g8_kl0.05_lr5e-05": {
     "folder": "/content/drive/MyDrive/StructRL_colab/outputs/gpt2/massive/ppo/gpt2_sft_medium_full_massive_pi10/gpt2_ppo_p8_g8_kl0.05_lr5e-05",
     "rates": {

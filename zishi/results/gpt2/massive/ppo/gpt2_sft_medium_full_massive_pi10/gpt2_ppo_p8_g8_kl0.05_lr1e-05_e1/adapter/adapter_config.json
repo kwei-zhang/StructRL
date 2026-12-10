@@ -33,8 +33,8 @@
   "rank_pattern": {},
   "revision": null,
   "target_modules": [
-    "c_attn",
     "c_proj",
+    "c_attn",
     "c_fc"
   ],
   "target_parameters": null,
