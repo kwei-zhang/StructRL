@@ -190,7 +190,7 @@ Model & Method & Schema & Intent & \textbf{All correct} & $\Delta$ & Fixed / reg
 GPT-2's Bitext adapter writes valid JSON on MASSIVE but never a MASSIVE label, so 0\% of outputs are schema-compliant; in 58 checked outputs every category was a Bitext label or invented. Every sample earns 0.1, so GRPO has no gradient: a 1,205-step run stayed at 0\%. A warm-up SFT on 594 MASSIVE rows, 10 per intent, gives a 34.58\% start, after which half of the prompts have a correct sample. From there, GRPO and an SFT control train one epoch on the same 10,875 rows, as listed in Table~\ref{tab:gpt2-massive}. A second arm repeats this protocol with PPO in place of GRPO: the same warm-up rows, pool, prompt order, scorer and Gemma PPO settings. Its Bitext adapter was retrained with the same recipe, so its warm-up starts at 37.88\%; we therefore compare the two arms by their change from their own start, and their SFT controls agree within 1.5\pp.
 
 \begin{table}[t]
-\caption{GPT-2 on the 2,033 MASSIVE dev messages after one epoch on the same 10,875 rows, from each arm's warm-up SFT: all correct (\%) and mean reward. The PPO arm's Bitext adapter was retrained, so its start differs. Updates are GRPO / PPO; PPO makes two updates per batch after 20 critic-only steps.}
+\caption{GPT-2 on the 2,033 MASSIVE dev messages after one epoch on the same 10,875 rows, from each arm's warm-up SFT: all correct (\%) and mean reward. The PPO arm's Bitext adapter was retrained, so its start differs. Updates are GRPO / PPO; PPO makes two updates per batch after 20 critic-only steps, or one in the one-epoch row.}
 \label{tab:gpt2-massive}
 \centering
 \small
@@ -205,6 +205,7 @@ Warm-up SFT, start & $2\times10^{-4}$ & 3 epochs & 34.58 & 0.618 & 37.88 & 0.636
 SFT control & $2\times10^{-4}$ & 680 & 74.77 & 0.858 & 75.01 & 0.861 \\
 SFT control & $10^{-5}$ & 680 & 47.71 & 0.709 & 49.19 & 0.717 \\
 RL & $10^{-5}$ & 1,360 / 2,678 & 54.06 & 0.753 & 60.50 & 0.787 \\
+RL, one PPO epoch & $10^{-5}$ & -- / 1,339 & -- & -- & 54.94 & 0.755 \\
 RL & $5\times10^{-5}$ & 1,360 / 2,678 & 68.03 & 0.823 & 68.52 & 0.830 \\
 SFT control, then RL & $5\times10^{-5}$ & 1,360 / 2,678 & \textbf{78.90} & \textbf{0.879} & \textbf{79.34} & \textbf{0.880} \\
 \bottomrule
@@ -213,7 +214,7 @@ SFT control, then RL & $5\times10^{-5}$ & 1,360 / 2,678 & \textbf{78.90} & \text
 
 With each method at its best learning rate, SFT beats GRPO by 6.8\pp{}: GRPO is right on 75 rows that SFT misses and wrong on 212 that SFT gets, $p=2.6\times10^{-16}$, and SFT needs about one eighth of GRPO's training time. Only at a shared rate of $10^{-5}$ does GRPO learn more, 54.1\% against 47.7\%. GRPO applied \emph{after} that SFT is the best GPT-2 run at 78.9\%, 4.1\pp{} higher, fixing 129 rows and regressing 45 with $p=1.4\times10^{-10}$, mostly on intent.
 
-PPO reproduces this picture. At its best rate, $5\times10^{-5}$, it reaches 68.52\%, within 0.5\pp{} of GRPO, fixing 660 rows and regressing 37 against its start ($p=1.4\times10^{-148}$), yet it trails its own SFT control by 6.5\pp. PPO after that SFT reaches 79.34\%, 4.3\pp{} above the control, fixing 157 rows and regressing 69 ($p=4.6\times10^{-9}$). Unlike on Gemma, PPO does not trail GRPO: at the Gemma rate of $10^{-5}$ it gains 22.6\pp{} from its start, fixing 515 rows and regressing 55, against 19.5\pp{} for GRPO. PPO makes twice as many policy updates, however, and its critic explains at most about 20\% of the return variance (none when PPO starts from the SFT control), so this gap may come from the second update rather than from the critic; a run with one PPO epoch per batch, which matches GRPO's update count, separates the two.
+PPO reproduces this picture. At its best rate, $5\times10^{-5}$, it reaches 68.52\%, within 0.5\pp{} of GRPO, fixing 660 rows and regressing 37 against its start ($p=1.4\times10^{-148}$), yet it trails its own SFT control by 6.5\pp. PPO after that SFT reaches 79.34\%, 4.3\pp{} above the control, fixing 157 rows and regressing 69 ($p=4.6\times10^{-9}$). Unlike on Gemma, PPO does not trail GRPO: at the Gemma rate of $10^{-5}$ it gains 22.6\pp{} from its start, fixing 515 rows and regressing 55, against 19.5\pp{} for GRPO. PPO makes twice as many policy updates, however. With one PPO epoch per batch, 1,339 updates against GRPO's 1,360, PPO reaches 54.94\%, a gain of 17.1\pp{} that fixes 401 rows and regresses 54 ($p=1.4\times10^{-66}$), close to GRPO's 19.5\pp. The gap at $10^{-5}$ therefore comes from the second update on each batch, not from the critic, which explains at most about 20\% of the return variance (none when PPO starts from the SFT control).
 
 \section{Discussion}
 \label{sec:discussion}
@@ -222,7 +223,7 @@ PPO reproduces this picture. At its best rate, $5\times10^{-5}$, it reaches 68.5
 \paragraph{RQ3.} Because the reward uses gold labels, a gain over the start does not by itself show that RL beats SFT. On GPT-2 a tuned SFT on the same rows beats GRPO, and GRPO helps most on top of it; RL is complementary to SFT here, not a replacement. The Gemma runs lack this control, so their gains show that RL can adapt a model to a new label space from the reward alone, not that RL beats SFT.
 
 \section{Conclusions}
-A parser plus a label check is an effective reward: from a common SFT start, with matched prompts and samples, GRPO gave the largest gains on both Gemma models, PPO the fewest regressions, and DPO the lowest cost but the least signal, because a fine-tuned model rarely disagrees with itself. Smaller models gained more, Gemma~3 1B twice as much as E2B, but only while their samples varied in reward: GPT-2 needed a warm-up SFT before RL had any signal, and it gained most from RL on top of a tuned SFT rather than instead of it. Next steps are an SFT control and SFT-then-GRPO for Gemma, more seeds and a single test-set evaluation of frozen configurations, separating PPO's critic from its second update, and richer structures such as function calls~\cite{liu2024apigen}.
+A parser plus a label check is an effective reward: from a common SFT start, with matched prompts and samples, GRPO gave the largest gains on both Gemma models, PPO the fewest regressions, and DPO the lowest cost but the least signal, because a fine-tuned model rarely disagrees with itself. Smaller models gained more, Gemma~3 1B twice as much as E2B, but only while their samples varied in reward: GPT-2 needed a warm-up SFT before RL had any signal, and it gained most from RL on top of a tuned SFT rather than instead of it. Next steps are an SFT control and SFT-then-GRPO for Gemma, more seeds and a single test-set evaluation of frozen configurations, and richer structures such as function calls~\cite{liu2024apigen}.
 
 \section*{References}
 {
