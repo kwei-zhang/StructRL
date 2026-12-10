@@ -23,7 +23,7 @@ New code follows the same layout: a new method goes in `train/<method>/<Model>/`
 
 ## Running
 
-**Gemma 4 and Gemma 3 1B run on Google Colab** (L4 or A100, bfloat16). Gemma 3 1B is gated, so its notebooks also need an `HF_TOKEN` Colab secret from an account that accepted the Gemma license. Each notebook mounts Drive and gets the code: it clones the branch set by `BRANCH` with a read-only `GITHUB_TOKEN` Colab secret, or falls back to a project copy at `MyDrive/StructRL_colab/StructRL`. It then installs its own packages and writes its outputs to `MyDrive/StructRL_colab/outputs/`. Any CUDA machine can also run the same entry points from the project root.
+**Gemma 4, Gemma 3 1B, and Gemma 2 2B run on Google Colab** (L4 or A100, bfloat16). Gemma 3 1B and Gemma 2 2B are gated, so its notebooks also need an `HF_TOKEN` Colab secret from an account that accepted the Gemma license. Each notebook mounts Drive and gets the code: it clones the branch set by `BRANCH` with a read-only `GITHUB_TOKEN` Colab secret, or falls back to a project copy at `MyDrive/StructRL_colab/StructRL`. It then installs its own packages and writes its outputs to `MyDrive/StructRL_colab/outputs/`. Any CUDA machine can also run the same entry points from the project root.
 
 **GPT-2 runs locally** (CPU, MPS, or CUDA) in a Python 3.12 virtual environment:
 
@@ -51,6 +51,7 @@ In VS Code, select `.venv/bin/python` as the notebook kernel. GPT-2 weights come
 | MASSIVE GRPO | Gemma 4 E2B / Gemma 3 1B | [Colab_GRPO_Gemma_E2B.ipynb](train/grpo/Gemma4_E2B/Colab_GRPO_Gemma_E2B.ipynb) / [Colab_GRPO_Gemma3_1B.ipynb](train/grpo/Gemma3_1B/Colab_GRPO_Gemma3_1B.ipynb), or `python -m utils.gemma_rl --method grpo --model e2b --sft-adapter <best_adapter>` |
 | MASSIVE PPO | Gemma 4 E2B / Gemma 3 1B | [Colab_PPO_Gemma_E2B.ipynb](train/ppo/Gemma4_E2B/Colab_PPO_Gemma_E2B.ipynb) / [Colab_PPO_Gemma3_1B.ipynb](train/ppo/Gemma3_1B/Colab_PPO_Gemma3_1B.ipynb), or `python -m utils.gemma_rl --method ppo --model e2b --sft-adapter <best_adapter>` |
 | Hard v2 (zero-shot, SFT, GRPO, PPO, DPO, SFT control) | Gemma 4 E2B | [Colab_Hard_Gemma_E2B.ipynb](train/hard/Gemma4_E2B/Colab_Hard_Gemma_E2B.ipynb), or `python -m utils.gemma_hard <stage> --model e2b` |
+| Hard v2 (zero-shot, SFT, GRPO, PPO, DPO, SFT control) | Gemma 2 2B | [Colab_Hard_Gemma2_2B.ipynb](train/hard/Gemma2_2B/Colab_Hard_Gemma2_2B.ipynb), or `python -m utils.gemma_hard <stage> --model 2b` |
 
 ## Results
 

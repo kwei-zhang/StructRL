@@ -1,4 +1,4 @@
-"""Hard v2 for Gemma 4 E2B (or another hb.MODELS entry): zero-shot, SFT, DPO, GRPO, PPO, and an SFT control.
+"""Hard v2 for Gemma 4 E2B, Gemma 2 2B (or another hb.MODELS entry): zero-shot, SFT, DPO, GRPO, PPO, and an SFT control.
 
 Hard v2 is defined in yuehengshi/hard_task.py and is imported unchanged, so the prompts, key
 names, wording templates, scorer, and the four evaluation sets are exactly those of the
@@ -239,6 +239,66 @@ def print_table(runs, split="val"):
             cells.append(f"{text:>15s}" if record["status"] == "complete" else f"{text + '*':>15s}")
         print(f"{label:40s} " + " ".join(cells))
     print("* = partial evaluation")
+
+
+def write_report(runs, path, split="val", title=None):
+    """Write the results of {label: run folder} as Markdown (and the raw summaries as JSON) to `path`.
+
+    One table per set, in the layout of the other results files: the metrics, the change in all
+    correct against the run's reference (the Hard SFT adapter for post-SFT runs), paired fixed /
+    regressed rows with the sign test, and mean reward. Run outputs stay on Drive; this file is the
+    summary to copy into the project docs.
+    """
+    from datetime import date
+    path = Path(path)
+    summaries = {label: json.loads((Path(folder) / split / "summary.json").read_text())
+                 for label, folder in runs.items() if (Path(folder) / split / "summary.json").exists()}
+    first = next(iter(summaries.values()), {})
+    lines = [f"# {title or 'Hard v2 results'} ({split})", "",
+             f"Written {date.today().isoformat()} by `utils.gemma_hard.write_report`. Model "
+             f"`{first.get('model_id')}` at `{first.get('model_revision')}`, protocol `{PROTOCOL}`, greedy decoding, "
+             "at most 64 new tokens, strict Hard scorer. One training seed (42), so the numbers are preliminary. "
+             "Each run's folder holds its `run_config.json`, training history, adapter, per-set `predictions.jsonl`, "
+             f"`baseline.csv`, and `{split}/summary.json`.", ""]
+    for name in SETS:
+        lines += [f"## {name}", "",
+                  "| Run | JSON valid | Schema | All correct | Δ all correct | Fixed / regressed | Sign test p | Mean reward |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+        for label, summary in summaries.items():
+            record = summary["sets"].get(name)
+            if record is None:
+                continue
+            rates = record["rates"]
+            versus = record.get("vs_reference", {})
+            paired = versus.get("paired") or {}
+            delta = versus.get("delta_pp", {}).get("all_correct")
+            star = "" if record["status"] == "complete" else " (partial)"
+            delta = "—" if delta is None else f"{delta:+.2f}"
+            fixed = f"{paired['fixed']} / {paired['regressed']}" if paired else "—"
+            p_value = f"{paired['sign_test_p']:.2g}" if paired else "—"
+            lines.append(
+                f"| {label}{star} | {100 * rates['json_valid']:.2f}% | {100 * rates['schema_compliant']:.2f}% | "
+                f"{100 * rates['all_correct']:.2f}% | {delta} | {fixed} | {p_value} | {record['mean_reward']:.3f} |")
+        lines.append("")
+    lines += ["## Runs", "", "| Run | Folder | Training |", "| --- | --- | --- |"]
+    for label, folder in runs.items():
+        history_path = Path(folder) / "training_history.json"
+        training = "—"
+        if history_path.exists():
+            history = json.loads(history_path.read_text())
+            training = history.get("status", "?")
+            steps = history.get("steps")
+            if isinstance(steps, list) and steps:
+                rates = [s["zero_variance_group_rate"] for s in steps if s.get("zero_variance_group_rate") is not None]
+                training += f", {steps[-1]['step']} steps"
+                if rates:
+                    training += f", zero-variance groups {100 * sum(rates) / len(rates):.0f}% on average"
+        lines.append(f"| {label} | `{Path(folder).name}` | {training} |")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
+    write_json(path.with_suffix(".json"), summaries)
+    print(f"Report: {path}")
+    return path
 
 
 # --------------------------------------------------------------------------- stages

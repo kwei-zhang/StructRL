@@ -1,4 +1,4 @@
-"""Run the fixed Bitext validation baseline for Gemma 4 E4B or E2B, or Gemma 3 1B, with Hugging Face transformers.
+"""Run the fixed Bitext validation baseline for Gemma 4 E4B or E2B, Gemma 3 1B, or Gemma 2 2B, with Hugging Face transformers.
 
 Built for a CUDA GPU with bfloat16 support (Colab L4 or A100). Reuses the GPT-2
 validation sample, prompts, and strict scorer, and resumes from predictions.jsonl.
@@ -43,6 +43,9 @@ GEMMA3_TEXT_FAMILY = {
     "lora_target_modules": (r"model\.layers\.\d+\."
                             r"(self_attn\.(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))"),
 }
+# Gemma 2 2B (Gemma2ForCausalLM): the same module names and turn markers as Gemma 3 text. Its attention
+# logits are soft-capped, which only the eager implementation applies (SDPA would silently skip it).
+GEMMA2_FAMILY = {**GEMMA3_TEXT_FAMILY, "attn_implementation": "eager"}
 # Each entry names its Drive and run-folder prefix (`slug`) and its local folder (`dir`).
 # Models in one family share the chat template, stop tokens, and attention settings.
 # Revisions are pinned; pass --revision to evaluate a different snapshot.
@@ -56,6 +59,9 @@ MODELS = {
     # Revision checked on 2026-11-27. Gated: accept the Gemma license on Hugging Face and set HF_TOKEN.
     "1b": {"model_id": "google/gemma-3-1b-it", "revision": "dcc83ea841ab6100d6b47a070329e1ba4cf78752",
            "slug": "gemma3_1b", "dir": "Gemma3_1B", **GEMMA3_TEXT_FAMILY},
+    # Revision checked on 2026-12-02. Gated like Gemma 3 1B.
+    "2b": {"model_id": "google/gemma-2-2b-it", "revision": "299a8560bedf22ed1c72a8a11e7dce4a7f9f51f8",
+           "slug": "gemma2_2b", "dir": "Gemma2_2B", **GEMMA2_FAMILY},
 }
 for _settings in MODELS.values():
     _settings["output_dir"] = ROOT / "baseline" / _settings["dir"] / "outputs" / f"{_settings['slug']}_bitext_10pct"
@@ -184,7 +190,8 @@ def decode_batch(tokenizer, sequences, prompt_width, stop_ids):
 def require_bf16_cuda():
     import torch
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
-        raise RuntimeError("Needs a CUDA GPU with bfloat16 support (Colab L4 or A100, not T4)")
+        raise RuntimeError("Needs a CUDA GPU that runs bfloat16 (A100, H100, G4, L4; a T4 emulates it, "
+                           "slowly, with a recent PyTorch)")
 
 
 def load_tokenizer(model_id=MODEL_ID, revision=MODEL_REVISION):

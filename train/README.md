@@ -132,7 +132,7 @@ python -m utils.gemma_rl --method grpo --model e2b --sft-adapter train/sft/Gemma
 
 `--max-prompts N` uses the same prefix of `train` as the other arms, and `--max-steps N` stops early; both get their own folder suffix.
 
-### Gemma 4 E2B on Hard v2 (`hard/Gemma4_E2B/`, Colab)
+### Gemma 4 E2B and Gemma 2 2B on Hard v2 (`hard/Gemma4_E2B/`, `hard/Gemma2_2B/`, Colab)
 
 Hard v2 is Yueheng's harder Bitext task ([yuehengshi/README.md](../yuehengshi/README.md)): each prompt names its own JSON keys, such as `{"ticket": {"area": "ORDER", "need": "cancel_order"}}`, and the 2,687 validation messages are scored in four sets, A–D = {seen, held-out key names} × {seen, unseen wordings}. [utils/gemma_hard.py](../utils/gemma_hard.py) runs it on Gemma with the same prompts, sets, and scorer as the GPT-2 and Qwen runs (it imports `yuehengshi/hard_task.py` unchanged) and the shared Gemma trainers:
 
@@ -144,7 +144,7 @@ Hard v2 is Yueheng's harder Bitext task ([yuehengshi/README.md](../yuehengshi/RE
 
 GRPO, PPO, and DPO keep their final checkpoint, as the GPT-2 and Qwen Hard runs did, because A[:256] is the only selection set without held-out names or wordings. Every adapter is evaluated on A–D (validation, then test once settings are frozen), and post-SFT runs are compared row by row with the Hard SFT adapter on each set.
 
-Open [hard/Gemma4_E2B/Colab_Hard_Gemma_E2B.ipynb](hard/Gemma4_E2B/Colab_Hard_Gemma_E2B.ipynb) on an A100 (an L4 works with gradient checkpointing). The `RUN` switches choose the stages; every stage resumes from Drive (`outputs/hardv2/`) after a disconnect. From the project root on any CUDA machine:
+Open [hard/Gemma4_E2B/Colab_Hard_Gemma_E2B.ipynb](hard/Gemma4_E2B/Colab_Hard_Gemma_E2B.ipynb) on an A100 or G4. An L4 or a T4 also works: the notebook shrinks the micro-batches and turns on gradient checkpointing, keeping the effective batch sizes, and a T4 (no bfloat16 hardware) is several times slower. The `RUN` switches choose the stages; every stage resumes from Drive (`outputs/hardv2/`) after a disconnect. From the project root on any CUDA machine:
 
 ```bash
 python -m utils.gemma_hard zero-shot --model e2b
@@ -153,4 +153,8 @@ python -m utils.gemma_hard grpo --model e2b --sft-dir train/hard/Gemma4_E2B/outp
 python -m utils.gemma_hard eval --model e2b --run-dir <run folder> --split test --compare-to <Hard SFT folder>
 ```
 
-`ppo`, `dpo`, and `sft-control` take the same `--sft-dir`. No results yet.
+`ppo`, `dpo`, and `sft-control` take the same `--sft-dir`.
+
+**Gemma 2 2B** (`--model 2b`, `google/gemma-2-2b-it`) uses the same stages and settings in [hard/Gemma2_2B/Colab_Hard_Gemma2_2B.ipynb](hard/Gemma2_2B/Colab_Hard_Gemma2_2B.ipynb). It is gated (accept the license and set `HF_TOKEN`), runs with eager attention so that Gemma 2's attention soft-capping is applied, and uses the Gemma 3 turn markers (`<end_of_turn>`) and LoRA targets. Its notebook copies the code from the Drive project folder by default (`CODE_SOURCE = "drive"`) and starts with only zero-shot and Hard SFT switched on.
+
+Both notebooks write `outputs/hardv2/RESULTS_HARD_<model>_val.md` (and `_test.md`) on Drive with `gemma_hard.write_report`: per-set tables in the layout of the other results files. Run folders stay on Drive. No results yet.

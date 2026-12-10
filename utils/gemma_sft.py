@@ -56,7 +56,7 @@ class SFTConfig:
 
     @classmethod
     def for_model(cls, model, **overrides):
-        """Config for a model key in hb.MODELS ("e4b", "e2b", or "1b"), with its pinned revision and LoRA targets."""
+        """Config for a model key in hb.MODELS ("e4b", "e2b", "1b", or "2b"), with its pinned revision and LoRA targets."""
         settings = hb.MODELS[model]
         return cls(model_id=settings["model_id"], revision=settings["revision"],
                    target_modules=settings["lora_target_modules"], **overrides)

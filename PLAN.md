@@ -132,6 +132,7 @@ Rules:
 - [x] Gemma 3 1B support: `MODELS["1b"]` in `utils/gemma_baseline.py` and Colab notebooks in `baseline/Gemma3_1B/` and `train/<method>/Gemma3_1B/`.
 - [x] Gemma 3 1B on Colab: Bitext zero-shot (0%) and full SFT (99.33%), MASSIVE dev (zero-shot 0%, SFT adapter 41.66%), then DPO 54.16%, GRPO 78.50%, and PPO 56.07% all correct with the E2B settings. See [train/RESULTS_MASSIVE_1B.md](train/RESULTS_MASSIVE_1B.md).
 - [ ] Gemma 4 E2B on Hard v2 (Yueheng's question 3): code in `utils/gemma_hard.py`, notebook `train/hard/Gemma4_E2B/`. Run zero-shot, Hard SFT, then GRPO, PPO, DPO, and the SFT control on Colab.
+- [ ] Gemma 2 2B on Hard v2: same code (`--model 2b`), notebook `train/hard/Gemma2_2B/`. Run zero-shot and Hard SFT first; run GRPO, PPO, DPO, and the control only if SFT leaves room on C and D.
 - [ ] Freeze configurations, then evaluate on MASSIVE test (and Bitext test for the Bitext models).
 
 ## 7. Earlier design (superseded)
