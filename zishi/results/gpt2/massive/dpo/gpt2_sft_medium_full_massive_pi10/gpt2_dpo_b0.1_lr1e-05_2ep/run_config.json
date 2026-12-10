@@ -1,0 +1,20 @@
+{
+  "seed": 42,
+  "max_prompts": null,
+  "num_candidates": 8,
+  "temperature": 1.0,
+  "gen_batch_size": 16,
+  "beta": 0.1,
+  "learning_rate": 1e-05,
+  "epochs": 2,
+  "batch_size": 4,
+  "grad_accum_steps": 4,
+  "warmup_ratio": 0.1,
+  "cosine": true,
+  "val_subset_size": 256,
+  "eval_batch_size": 32,
+  "task": "massive",
+  "sft_adapter_sha256": "dd0f37395bb3f0580283b7b2484955dbe3d5a3b97d15cb092d93372db9e2889b",
+  "pairs_sha256": "74bbf7a28d0ef3fe06d231c8e63ca19117ccdde11acbd4da02fe732f45f06ac4",
+  "pairs": 10505
+}

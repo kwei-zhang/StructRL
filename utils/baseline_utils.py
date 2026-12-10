@@ -188,7 +188,9 @@ def load_sample(sample_dir, protocol=PROTOCOL_VERSION):
     return sample, manifest
 
 
-def load_predictions(path, sample, taxonomy):
+def load_predictions(path, sample, taxonomy, scorer=None):
+    """Resume a checkpoint, re-scoring every saved row with `scorer` (score_output by default)."""
+    scorer = scorer or score_output
     if not path.exists():
         return []
     predictions = []
@@ -211,7 +213,7 @@ def load_predictions(path, sample, taxonomy):
         item = sample[index]
         if any(row[key] != item[key] for key in ("source_id", "group_id", "instruction", "target")):
             raise ValueError("Checkpoint does not match the selected sample")
-        scores = score_output(row["output"], item["target"], taxonomy)
+        scores = scorer(row["output"], item["target"], taxonomy)
         if any(row[key] != value for key, value in scores.items()):
             raise ValueError("Checkpoint scores do not match the current scorer")
         predictions.append(row)

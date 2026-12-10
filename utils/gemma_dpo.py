@@ -25,7 +25,8 @@ From the project root on a CUDA machine with bfloat16 support:
 
 import argparse
 from collections import Counter
-from dataclasses import asdict, dataclass
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field as dataclass_field
 import gc
 import hashlib
 import importlib.metadata
@@ -79,6 +80,29 @@ class DPOConfig:
 
 
 # --------------------------------------------------------------------------- data
+
+
+@dataclass
+class Task:
+    """Training prompts, the checkpoint-selection set, and the scorer of a DPO, GRPO, or PPO run.
+
+    The default (`massive_task`) is the MASSIVE `train` pool with the strict Medium scorer
+    and dev[:256] for selection. Its `config` is empty, so MASSIVE run configs are unchanged.
+    Another task (the Hard variant in utils/gemma_hard.py) records itself in `config`.
+    """
+    pool: list                                   # dicts with source_id, group_id, instruction, prompt, target
+    taxonomy: dict
+    load_validation: Callable                    # () -> (selection samples, their taxonomy)
+    pool_name: str = POOL
+    eval_split: str = "massive_dev_subset"
+    scorer: Callable = score_output
+    select: str = "best"                         # "best" subset score, or "last" evaluation
+    config: dict = dataclass_field(default_factory=dict)  # extra keys for sampling_config.json and rl_config.json
+
+
+def massive_task(config, sample_root=rme.SAMPLE_ROOT):
+    pool, taxonomy = load_prompts(config)
+    return Task(pool, taxonomy, lambda: dev_subset(config, sample_root))
 
 
 def load_prompts(config):
@@ -206,14 +230,16 @@ def sample_batch(model, tokenizer, texts, stop_ids, num_candidates, temperature,
     return [rows[i * num_candidates:(i + 1) * num_candidates] for i in range(len(texts))]
 
 
-def sample_candidates(config, sft_adapter, candidates_dir):
+def sample_candidates(config, sft_adapter, candidates_dir, task=None):
     """Resumable: appends one line per prompt to candidates.jsonl."""
     out = Path(candidates_dir)
     out.mkdir(parents=True, exist_ok=True)
-    pool, taxonomy = load_prompts(config)
+    task = task or massive_task(config)
+    pool, taxonomy = task.pool, task.taxonomy
     model_id, revision = rme.resolve_base(config.model, sft_adapter)
     sampling = {
-        "pool": POOL, "pool_size": len(pool), "pool_source_ids_sha256": hashlib.sha256(
+        **task.config,
+        "pool": task.pool_name, "pool_size": len(pool), "pool_source_ids_sha256": hashlib.sha256(
             json.dumps([row["source_id"] for row in pool]).encode()).hexdigest(),
         "model_id": model_id, "model_revision": revision,
         "sft_adapter_sha256": hb.adapter_fingerprint(sft_adapter),
@@ -259,7 +285,7 @@ def sample_candidates(config, sft_adapter, candidates_dir):
                                    config.temperature, config.seed * 1_000_003 + start)
             stats["generation_seconds"] += time.perf_counter() - tick
             for item, outputs in zip(pool[start:end], sampled):
-                candidates = [{**output, **score_output(output["text"], item["target"], taxonomy)}
+                candidates = [{**output, **task.scorer(output["text"], item["target"], taxonomy)}
                               for output in outputs]
                 row = {**{key: item[key] for key in CANDIDATE_FIELDS}, "candidates": candidates}
                 stream.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -446,7 +472,7 @@ def check_reference_is_adapter(model, chosen, rejected, reference, pad_id, count
             "base_mean_chosen_logp": base[:, 0].mean().item()}
 
 
-def train(config, sft_adapter, candidates_dir, run_dir, sample_root=rme.SAMPLE_ROOT):
+def train(config, sft_adapter, candidates_dir, run_dir, sample_root=rme.SAMPLE_ROOT, task=None):
     """Train once; a completed run is skipped on a rerun."""
     out = Path(run_dir)
     history_path = out / "training_history.json"
@@ -466,11 +492,13 @@ def train(config, sft_adapter, candidates_dir, run_dir, sample_root=rme.SAMPLE_R
     set_seed(config.seed)
     model_id, revision = rme.resolve_base(config.model, sft_adapter)
     tokenizer = hb.load_tokenizer(model_id, revision)
-    pool = {row["source_id"]: row for row in mu.load_pool(POOL)[0]}
+    task = task or massive_task(config, sample_root)
+    # Pairs come from the same pool (or its max_prompts prefix) the candidates were sampled from.
+    pool = {row["source_id"]: row for row in task.pool}
     prompts = hb.render_prompts(tokenizer, [pool[pair["source_id"]] for pair in pairs])
     prompt_ids = [tokenizer(text, add_special_tokens=False)["input_ids"] for text in prompts]
     chosen, rejected = pair_records(pairs, prompt_ids)
-    val_samples, taxonomy = dev_subset(config, sample_root)
+    val_samples, taxonomy = task.load_validation()
 
     base = hb.load_model(model_id, revision)
     stop_ids = hb.stop_token_ids(base.generation_config)
@@ -494,6 +522,7 @@ def train(config, sft_adapter, candidates_dir, run_dir, sample_root=rme.SAMPLE_R
     updates_per_epoch = math.ceil(micro_per_epoch / config.grad_accum_steps)
     total_updates = updates_per_epoch * config.epochs
     write_json(out / "run_config.json", {
+        **task.config,
         "model_id": model_id, "model_revision": revision, "dtype": "bfloat16",
         "attn_implementation": hb.attn_implementation(model_id), "method": "DPO (sigmoid loss)",
         "sft_adapter": str(sft_adapter), "sft_adapter_sha256": hb.adapter_fingerprint(sft_adapter),
@@ -517,7 +546,7 @@ def train(config, sft_adapter, candidates_dir, run_dir, sample_root=rme.SAMPLE_R
     generator = torch.Generator().manual_seed(config.seed)
     adapter_dir = out / "best_adapter"
     model.eval()
-    initial = gs.evaluate(model, tokenizer, val_samples, taxonomy, stop_ids, config.eval_batch_size)
+    initial = gs.evaluate(model, tokenizer, val_samples, taxonomy, stop_ids, config.eval_batch_size, task.scorer)
     history = {"status": "running", "epoch_0": {"rates": initial["rates"], "mean_reward": initial["mean_reward"]},
                "epochs": [], "steps": [], "best_epoch": None, "total_updates": total_updates,
                "reference_seconds": round(reference_seconds, 2)}
@@ -567,12 +596,12 @@ def train(config, sft_adapter, candidates_dir, run_dir, sample_root=rme.SAMPLE_R
                     window = {key: 0.0 if key != "pairs" else 0 for key in window}
         train_seconds = time.perf_counter() - tick
         model.eval()
-        metrics = gs.evaluate(model, tokenizer, val_samples, taxonomy, stop_ids, config.eval_batch_size)
+        metrics = gs.evaluate(model, tokenizer, val_samples, taxonomy, stop_ids, config.eval_batch_size, task.scorer)
         n = epoch_totals["pairs"]
         record = {
             "epoch": epoch, "global_step": step, "train_loss": round(epoch_totals["loss"] / n, 6),
             "reward_accuracy": round(epoch_totals["accuracy"] / n, 4), "margin": round(epoch_totals["margin"] / n, 4),
-            "train_seconds": round(train_seconds, 2), "eval_split": "massive_dev_subset",
+            "train_seconds": round(train_seconds, 2), "eval_split": task.eval_split,
             "eval_size": len(val_samples), "rates": metrics["rates"], "mean_reward": metrics["mean_reward"],
             "length_limit_count": metrics["length_limit_count"],
             "peak_gpu_memory_gib": round(torch.cuda.max_memory_allocated() / 2**30, 2),
@@ -582,7 +611,7 @@ def train(config, sft_adapter, candidates_dir, run_dir, sample_root=rme.SAMPLE_R
               f"dev[:{len(val_samples)}] all correct {metrics['rates']['all_correct']:.2%} | "
               f"peak {record['peak_gpu_memory_gib']} GiB", flush=True)
         score = metrics["rates"]["all_correct"] + 1e-4 * metrics["mean_reward"]
-        if score >= best_score:
+        if task.select == "last" or score >= best_score:
             best_score, history["best_epoch"] = score, epoch
             if adapter_dir.exists():
                 shutil.rmtree(adapter_dir)

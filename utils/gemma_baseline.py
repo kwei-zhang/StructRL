@@ -249,11 +249,13 @@ def append_environment(out, record):
 
 def run_baseline(output_dir=OUTPUT_DIR, sample_dir=SAMPLE_DIR, model_id=MODEL_ID,
                  revision=MODEL_REVISION, batch_size=16, max_examples=None, adapter_dir=None,
-                 protocol=PROTOCOL_VERSION, expected_sample_sha256=SAMPLE_SHA256):
+                 protocol=PROTOCOL_VERSION, expected_sample_sha256=SAMPLE_SHA256, scorer=None):
     """Prevent two processes from writing the same run concurrently.
 
     `protocol` and `expected_sample_sha256` default to the fixed Bitext validation sample;
     another dataset (MASSIVE) passes its own, and the run config records that protocol.
+    `scorer` defaults to the strict Medium scorer; the Hard task passes its own, and only
+    then does the run config record the scorer's name.
     """
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -266,11 +268,11 @@ def run_baseline(output_dir=OUTPUT_DIR, sample_dir=SAMPLE_DIR, model_id=MODEL_ID
             # Some network filesystems (such as Google Drive in Colab) do not support flock.
             print("File locking is unavailable here; do not run this output directory twice at once.", flush=True)
         return _run_baseline(out, Path(sample_dir), model_id, revision, batch_size, max_examples, adapter_dir,
-                             protocol, expected_sample_sha256)
+                             protocol, expected_sample_sha256, scorer)
 
 
 def _run_baseline(out, sample_dir, model_id, revision, batch_size, max_examples, adapter_dir,
-                  protocol=PROTOCOL_VERSION, expected_sample_sha256=SAMPLE_SHA256):
+                  protocol=PROTOCOL_VERSION, expected_sample_sha256=SAMPLE_SHA256, scorer=None):
     """Resume the full fixed sample; max_examples only limits a smoke-test run."""
     if batch_size < 1 or (max_examples is not None and max_examples < 1):
         raise ValueError("batch_size and max_examples must be positive")
@@ -285,7 +287,7 @@ def _run_baseline(out, sample_dir, model_id, revision, batch_size, max_examples,
         if not destination.exists():
             shutil.copyfile(source, destination)
     checkpoint = out / "predictions.jsonl"
-    predictions = load_predictions(checkpoint, sample, taxonomy)
+    predictions = load_predictions(checkpoint, sample, taxonomy, scorer)
     export_csv(out / "baseline.csv", predictions, sample)
     elapsed = sum(row["batch_seconds_share"] for row in predictions)
     metrics = summarize(predictions, len(sample), elapsed)
@@ -321,6 +323,9 @@ def _run_baseline(out, sample_dir, model_id, revision, batch_size, max_examples,
         # Only adapter runs carry these keys, so existing base-model configs still match.
         config["adapter_sha256"] = adapter_fingerprint(adapter_dir)
         config["adapter_config"] = json.loads((Path(adapter_dir) / "adapter_config.json").read_text())
+    if scorer is not None:
+        # Likewise, only runs with a non-default scorer record it.
+        config["scorer"] = f"{scorer.__module__}.{scorer.__qualname__}"
     config_path = out / "run_config.json"
     # A configuration can only be replaced before any prediction has been saved.
     if predictions and json.loads(config_path.read_text()) != config:
@@ -359,7 +364,7 @@ def _run_baseline(out, sample_dir, model_id, revision, batch_size, max_examples,
                     **{key: item[key] for key in ("source_id", "group_id", "instruction", "target")},
                     "output": text, "generated_tokens": generated, "hit_length_limit": hit_limit,
                     "batch_seconds_share": seconds / len(batch),
-                    **score_output(text, item["target"], taxonomy),
+                    **(scorer or score_output)(text, item["target"], taxonomy),
                 }
                 stream.write(json.dumps(row, ensure_ascii=False) + "\n")
                 writer.writerow(csv_record(row, item))

@@ -1,0 +1,14 @@
+{
+  "task": "massive",
+  "sft_adapter_sha256": "cb3b7a1eef3e03321d77110d56a625af7134e37674723d2e84f61e7cf657ad06",
+  "seed": 42,
+  "num_candidates": 8,
+  "temperature": 1.0,
+  "top_k": 0,
+  "top_p": 1.0,
+  "max_new_tokens": 64,
+  "gen_batch_size": 16,
+  "pool": "DPO and PPO: the MASSIVE `train` pool without the 1,080 MASSIVE SFT messages (10,393 left)",
+  "source_ids_sha256": "b828470009d8d40a949c6e1b98490fd2e4cc7f01b56c354dcde1fb18721c06e8",
+  "prompts": 10393
+}

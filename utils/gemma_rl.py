@@ -340,7 +340,8 @@ def truncate_rollouts(path, step):
 # --------------------------------------------------------------------------- one training step
 
 
-def rollout(config, model, tokenizer, texts, prompt_ids, pool, taxonomy, indices, step, stop_ids):
+def rollout(config, model, tokenizer, texts, prompt_ids, pool, taxonomy, indices, step, stop_ids,
+            scorer=score_output):
     """Sample and score completions for the step's prompts; rows are grouped by prompt."""
     sampled = gd.sample_batch(model, tokenizer, [texts[i] for i in indices], stop_ids, config.samples_per_prompt,
                               config.temperature, config.seed * 1_000_003 + step)
@@ -350,7 +351,7 @@ def rollout(config, model, tokenizer, texts, prompt_ids, pool, taxonomy, indices
             completion = output["completion_ids"]
             records.append({"input_ids": prompt_ids[index] + completion,
                             "labels": [-100] * len(prompt_ids[index]) + completion, "length": len(completion)})
-            scores.append(score_output(output["text"], pool[index]["target"], taxonomy))
+            scores.append(scorer(output["text"], pool[index]["target"], taxonomy))
             outputs.append(output)
     return records, scores, outputs
 
@@ -428,22 +429,27 @@ def optimize(config, model, value_head, optimizer, params, records, targets, pad
 # --------------------------------------------------------------------------- training
 
 
-def train(config, sft_adapter, run_dir, sample_root=rme.SAMPLE_ROOT):
-    """Train (or resume) once; a completed run is skipped on a rerun."""
+def train(config, sft_adapter, run_dir, sample_root=rme.SAMPLE_ROOT, task=None):
+    """Train (or resume) once; a completed run is skipped on a rerun.
+
+    `task` (a utils.gemma_dpo.Task) supplies the prompts, the selection set, and the scorer;
+    it defaults to the MASSIVE `train` pool and dev[:256].
+    """
     out = Path(run_dir)
     history_path = out / "training_history.json"
     if history_path.exists() and json.loads(history_path.read_text()).get("status") == "complete":
         print(f"Training already complete; best adapter at {out / 'best_adapter'}", flush=True)
         return json.loads(history_path.read_text())
     out.mkdir(parents=True, exist_ok=True)
-    pool, taxonomy = gd.load_prompts(config)
+    task = task or gd.massive_task(config, sample_root)
+    pool, taxonomy = task.pool, task.taxonomy
     model_id, revision = rme.resolve_base(config.model, sft_adapter)
     check = asdict(config)
     for key in ("max_steps", "eval_every", "eval_batch_size", "save_every", "log_every", "gradient_checkpointing",
                 "micro_batch_size"):
         check.pop(key)  # these may change between sessions without changing the run
     gd.check_or_write_config(out / "rl_config.json", {
-        **check, "pool": POOL, "pool_size": len(pool),
+        **check, **task.config, "pool": task.pool_name, "pool_size": len(pool),
         "pool_source_ids_sha256": hashlib.sha256(json.dumps([row["source_id"] for row in pool]).encode()).hexdigest(),
         "model_id": model_id, "model_revision": revision, "sft_adapter_sha256": hb.adapter_fingerprint(sft_adapter),
     })
@@ -456,7 +462,7 @@ def train(config, sft_adapter, run_dir, sample_root=rme.SAMPLE_ROOT):
     tokenizer = hb.load_tokenizer(model_id, revision)
     texts = hb.render_prompts(tokenizer, pool)
     prompt_ids = [tokenizer(text, add_special_tokens=False)["input_ids"] for text in texts]
-    val_samples, val_taxonomy = gd.dev_subset(config, sample_root)
+    val_samples, val_taxonomy = task.load_validation()
     pad_id = tokenizer.pad_token_id
 
     checkpoint = find_checkpoint(out)
@@ -502,6 +508,7 @@ def train(config, sft_adapter, run_dir, sample_root=rme.SAMPLE_ROOT):
                    "cost": {"generation_seconds": 0.0, "update_seconds": 0.0, "eval_seconds": 0.0,
                             "generated_tokens": 0, "completions": 0, "optimizer_updates": 0}}
     write_json(out / "run_config.json", {
+        **task.config,
         "model_id": model_id, "model_revision": revision, "dtype": "bfloat16",
         "attn_implementation": hb.attn_implementation(model_id), "method": config.method.upper(),
         "sft_adapter": str(sft_adapter), "sft_adapter_sha256": hb.adapter_fingerprint(sft_adapter),
@@ -521,9 +528,10 @@ def train(config, sft_adapter, run_dir, sample_root=rme.SAMPLE_ROOT):
 
     def run_eval(step):
         tick = time.perf_counter()
-        metrics = gs.evaluate(model, tokenizer, val_samples, val_taxonomy, stop_ids, config.eval_batch_size)
+        metrics = gs.evaluate(model, tokenizer, val_samples, val_taxonomy, stop_ids, config.eval_batch_size,
+                              task.scorer)
         history["cost"]["eval_seconds"] += time.perf_counter() - tick
-        record = {"step": step, "eval_split": "massive_dev_subset", "eval_size": len(val_samples),
+        record = {"step": step, "eval_split": task.eval_split, "eval_size": len(val_samples),
                   "rates": metrics["rates"], "mean_reward": metrics["mean_reward"],
                   "length_limit_count": metrics["length_limit_count"]}
         history["evals"].append(record)
@@ -531,7 +539,7 @@ def train(config, sft_adapter, run_dir, sample_root=rme.SAMPLE_ROOT):
         print(f"Eval ({label}): dev[:{len(val_samples)}] all correct {metrics['rates']['all_correct']:.2%} | "
               f"mean reward {metrics['mean_reward']:.4f}", flush=True)
         score = metrics["rates"]["all_correct"] + 1e-4 * metrics["mean_reward"]
-        if step > 0 and (history["best_score"] is None or score >= history["best_score"]):
+        if step > 0 and (task.select == "last" or history["best_score"] is None or score >= history["best_score"]):
             history["best_score"], history["best_step"] = score, step
             if adapter_dir.exists():
                 shutil.rmtree(adapter_dir)
@@ -547,7 +555,7 @@ def train(config, sft_adapter, run_dir, sample_root=rme.SAMPLE_ROOT):
         epoch, indices = step_prompts(config, len(pool), step)
         tick = time.perf_counter()
         records, scores, outputs = rollout(config, model, tokenizer, texts, prompt_ids, pool, taxonomy, indices,
-                                           step, stop_ids)
+                                           step, stop_ids, task.scorer)
         history["cost"]["generation_seconds"] += time.perf_counter() - tick
         history["cost"]["generated_tokens"] += sum(output["generated_tokens"] for output in outputs)
         history["cost"]["completions"] += len(outputs)
