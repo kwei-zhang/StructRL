@@ -2,21 +2,16 @@
 <p class="eyebrow">Results · all-correct % on MASSIVE dev (2,033 messages)</p>
 <h2>GRPO &gt; PPO &gt; DPO on both Gemma models</h2>
 <div class="results">
-<svg class="chart" width="1100" height="620" viewBox="0 0 1100 620" aria-label="Bar chart of all-correct accuracy on MASSIVE dev. Gemma 4 E2B: SFT 68.0, DPO 79.1, PPO 81.3, GRPO 85.1. Gemma 3 1B: SFT 41.7, DPO 54.2, PPO 56.1, GRPO 78.5. GPT-2 124M: warm-up SFT 34.6, DPO to be added, PPO to be added, GRPO 68.0.">
+<svg class="chart" width="1100" height="620" viewBox="0 0 1100 620" aria-label="Bar chart of all-correct accuracy on MASSIVE dev. Gemma 4 E2B: SFT 68.0, DPO 79.1, PPO 81.3, GRPO 85.1. Gemma 3 1B: SFT 41.7, DPO 54.2, PPO 56.1, GRPO 78.5. GPT-2 124M: warm-up SFT 34.6, GRPO 68.0; DPO 2.7 and PPO 68.5 from a retrained warm-up at 37.9.">
 <g font-family="Space Grotesk, Arial, sans-serif" font-size="28" font-weight="700" fill="#14213D">
 <text x="20" y="36">Gemma 4 E2B</text>
 <text x="380" y="36">Gemma 3 1B</text>
 <text x="740" y="36">GPT-2 124M</text>
 </g>
-<rect x="837" y="60" width="64" height="480" fill="#ECEAE3" stroke="#9AA3AD" stroke-width="2" stroke-dasharray="6 6"/>
-<rect x="919" y="60" width="64" height="480" fill="#ECEAE3" stroke="#9AA3AD" stroke-width="2" stroke-dasharray="6 6"/>
-<g font-family="Inter, Arial, sans-serif" font-size="24" font-weight="600" fill="#5A6475" text-anchor="middle">
-<text x="869" y="308">TBD</text>
-<text x="951" y="308">TBD</text>
-</g>
 <line x1="35" y1="213.7" x2="345" y2="213.7" stroke="#9AA3AD" stroke-width="2" stroke-dasharray="8 8"/>
 <line x1="395" y1="340" x2="705" y2="340" stroke="#9AA3AD" stroke-width="2" stroke-dasharray="8 8"/>
 <line x1="755" y1="373.9" x2="1065" y2="373.9" stroke="#9AA3AD" stroke-width="2" stroke-dasharray="8 8"/>
+<line x1="837" y1="358.2" x2="983" y2="358.2" stroke="#9AA3AD" stroke-width="2" stroke-dasharray="3 5"/>
 <rect x="35" y="213.7" width="64" height="326.3" fill="#2A78D6"/>
 <rect x="117" y="160.6" width="64" height="379.4" fill="#1BAF7A"/>
 <rect x="199" y="150" width="64" height="390" fill="#8E5BD0"/>
@@ -26,6 +21,8 @@
 <rect x="559" y="270.9" width="64" height="269.1" fill="#8E5BD0"/>
 <rect x="641" y="163.2" width="64" height="376.8" fill="#EBA300"/>
 <rect x="755" y="373.9" width="64" height="166.1" fill="#2A78D6"/>
+<rect x="837" y="527.2" width="64" height="12.8" fill="#1BAF7A"/>
+<rect x="919" y="211.1" width="64" height="328.9" fill="#8E5BD0"/>
 <rect x="1001" y="213.6" width="64" height="326.4" fill="#EBA300"/>
 <line x1="20" y1="540" x2="360" y2="540" stroke="#14213D" stroke-width="2"/>
 <line x1="380" y1="540" x2="720" y2="540" stroke="#14213D" stroke-width="2"/>
@@ -40,6 +37,8 @@
 <text x="591" y="230.9">56.1</text>
 <text x="673" y="123.2">78.5</text>
 <text x="787" y="361.9">34.6</text>
+<text x="869" y="487.2">2.7</text>
+<text x="951" y="171.1">68.5</text>
 <text x="1033" y="173.6">68.0</text>
 </g>
 <g font-family="Inter, Arial, sans-serif" font-size="24" fill="#5A6475" text-anchor="middle">
@@ -47,6 +46,8 @@
 <text x="231" y="138">+13.3</text>
 <text x="509" y="268">+12.5</text>
 <text x="591" y="258.9">+14.4</text>
+<text x="869" y="515.2">−35.2</text>
+<text x="951" y="199.1">+30.6</text>
 </g>
 <g font-family="Inter, Arial, sans-serif" font-size="24" font-weight="600" fill="#9A6B00" text-anchor="middle">
 <text x="313" y="119.8">+17.1</text>
@@ -74,6 +75,6 @@
 <div><p class="big dpo">24–33%</p><p class="big-text">Prompts that yield a DPO pair. SFT is nearly deterministic, so offline DPO runs short of signal.</p></div>
 </div>
 </div>
-<p class="footer">Dashed line = SFT start · *GPT-2 starts from a 594-row warm-up SFT · TBD = run in progress · one seed</p>
-<aside>(~90 s) This is all-correct accuracy on the 2,033 MASSIVE dev messages for all three models; the dashed line is each model’s SFT starting point. On both Gemma models every method improves significantly, and the ranking is the same: GRPO, then PPO, then DPO. On E2B the adapter already writes a valid schema, so the gains come from the labels, mostly intent; GRPO goes from 68 to 85 percent. On Gemma 3 1B the adapter still breaks the schema on 439 messages; GRPO cuts that to 3 and gains almost 37 points, more than twice its E2B gain. GPT-2’s Bitext adapter never writes a MASSIVE label, so it starts from a small warm-up SFT at 34.6 percent, and GRPO lifts it to 68; its DPO and PPO runs are still in progress. DPO lags on Gemma because the SFT adapter is nearly deterministic: only 24 to 33 percent of prompts produce two different answers to pair. Trade-offs: DPO is the cheapest, PPO regresses the fewest rows but costs about 1.5 times GRPO. All numbers are one seed on dev; the test split is held out.</aside>
+<p class="footer">Dashed line = SFT start · *GPT-2 starts from a 594-row warm-up SFT; its DPO and PPO start from a retrained warm-up at 37.9% (short dashed line) · one seed</p>
+<aside>(~90 s) This is all-correct accuracy on the 2,033 MASSIVE dev messages for all three models; the dashed line is each model’s SFT starting point. On both Gemma models every method improves significantly, and the ranking is the same: GRPO, then PPO, then DPO. On E2B the adapter already writes a valid schema, so the gains come from the labels, mostly intent; GRPO goes from 68 to 85 percent. On Gemma 3 1B the adapter still breaks the schema on 439 messages; GRPO cuts that to 3 and gains almost 37 points, more than twice its E2B gain. GPT-2’s Bitext adapter never writes a MASSIVE label, so it starts from a small warm-up SFT at 34.6 percent, and GRPO lifts it to 68; its DPO and PPO runs start from a retrained warm-up at 37.9 percent. PPO reaches 68.5, close to GRPO, but DPO collapses to 2.7: it learns to stop after the category and drop the intent key. DPO lags on Gemma because the SFT adapter is nearly deterministic: only 24 to 33 percent of prompts produce two different answers to pair. Trade-offs: DPO is the cheapest, PPO regresses the fewest rows but costs about 1.5 times GRPO. All numbers are one seed on dev; the test split is held out.</aside>
 </section>

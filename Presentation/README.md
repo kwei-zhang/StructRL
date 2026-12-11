@@ -24,4 +24,4 @@ python Presentation/build.py --pdf
 
 ## To do
 
-- Slide 4: GPT-2 DPO and PPO are dashed `TBD` placeholders in the SVG in `deck/slides/results.html`. Replace them with real bars once the runs finish. If the ranking holds, change the title to "on all three models".
+- Rebuild `StructRL_Slides.pdf` with `python Presentation/build.py --pdf`: slide 4 now has the GPT-2 DPO (2.7%) and PPO (68.5%) bars in the HTML, but the PDF still shows the `TBD` placeholders.
