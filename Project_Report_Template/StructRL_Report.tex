@@ -153,7 +153,7 @@ Zero-shot, GPT-2 and Gemma~3 1B score 0\% and Gemma~4 E2B scores 78.23\%; in the
 \label{sec:massive}
 
 \begin{table}[t]
-\caption{MASSIVE dev, 2,033 messages. All post-SFT runs start from the Bitext SFT adapter and draw the same 91,784 samples. $\Delta$: all-correct change vs.\ the SFT adapter; fixed/regressed rows with a two-sided sign test. JSON validity is 100\% after SFT.}
+\caption{MASSIVE dev, 2,033 messages. Gemma runs after SFT start from the Bitext SFT adapter and draw the same 91,784 samples. GPT-2's Bitext adapter breaks the MASSIVE schema, so its runs start from a warm-up SFT on 594 MASSIVE rows (Section~\ref{sec:gpt2-massive}) and draw eight samples for each of 10,875 rows; all RL and DPO runs use the Gemma rate of $10^{-5}$. $\Delta$: all-correct change vs.\ the SFT adapter (GPT-2: the warm-up); fixed/regressed rows with a two-sided sign test. $^\dagger$From the GRPO arm's own warm-up, 34.58\%. JSON validity is 100\% after SFT for Gemma and at least 98.87\% for GPT-2.}
 \label{tab:massive}
 \centering
 \small
@@ -175,6 +175,13 @@ Model & Method & Schema & Intent & \textbf{All correct} & $\Delta$ & Fixed / reg
  & + DPO & 92.47 & 55.44 & 54.16 & +12.49 & 353 / 99 & 2e-34 \\
  & + PPO & 90.90 & 57.21 & 56.07 & +14.41 & 302 / 9 & 3e-77 \\
  & + GRPO & \textbf{99.85} & \textbf{78.65} & \textbf{78.50} & \textbf{+36.84} & 789 / 40 & 2e-181 \\
+\midrule
+\multirow{5}{*}{GPT-2}
+ & Bitext SFT & 0.00 & 1.18 & 0.00 & -- & -- & -- \\
+ & Warm-up SFT & 94.59 & 38.22 & 37.88 & -- & -- & -- \\
+ & + DPO & 5.51 & 2.66 & 2.66 & $-$35.22 & 5 / 721 & 1e-206 \\
+ & + PPO & 99.36 & \textbf{60.50} & \textbf{60.50} & \textbf{+22.63} & 515 / 55 & 1e-94 \\
+ & + GRPO$^\dagger$ & \textbf{99.51} & 54.06 & 54.06 & +19.48 & -- & -- \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -187,34 +194,11 @@ Model & Method & Schema & Intent & \textbf{All correct} & $\Delta$ & Fixed / reg
 
 \subsection{GPT-2 on MASSIVE: GRPO and PPO vs.\ a matched SFT control}
 \label{sec:gpt2-massive}
-GPT-2's Bitext adapter writes valid JSON on MASSIVE but never a MASSIVE label, so 0\% of outputs are schema-compliant; in 58 checked outputs every category was a Bitext label or invented. Every sample earns 0.1, so GRPO has no gradient: a 1,205-step run stayed at 0\%. A warm-up SFT on 594 MASSIVE rows, 10 per intent, gives a 34.58\% start, after which half of the prompts have a correct sample. From there, GRPO and an SFT control train one epoch on the same 10,875 rows, as listed in Table~\ref{tab:gpt2-massive}. A second arm repeats this protocol with PPO in place of GRPO: the same warm-up rows, pool, prompt order, scorer and Gemma PPO settings. Its Bitext adapter was retrained with the same recipe, so its warm-up starts at 37.88\%; we therefore compare the two arms by their change from their own start, and their SFT controls agree within 1.5\pp.
+GPT-2's Bitext adapter writes valid JSON on MASSIVE but never a MASSIVE label, so 0\% of outputs are schema-compliant; in 58 checked outputs every category was a Bitext label or invented. Every sample earns 0.1, so GRPO has no gradient: a 1,205-step run stayed at 0\%. A warm-up SFT on 594 MASSIVE rows, 10 per intent, gives a 34.58\% start, after which half of the prompts have a correct sample. From there, GRPO and an SFT control train one epoch on the same 10,875 rows, the control on their gold labels; Table~\ref{tab:massive} lists the runs at the Gemma rate of $10^{-5}$. A second arm repeats this protocol with PPO in place of GRPO: the same warm-up rows, pool, prompt order, scorer and Gemma PPO settings. Its Bitext adapter was retrained with the same recipe, so its warm-up starts at 37.88\%; we therefore compare the two arms by their change from their own start, and their SFT controls agree within 1.5\pp.
 
-\begin{table}[t]
-\caption{GPT-2 on the 2,033 MASSIVE dev messages after one epoch on the same 10,875 rows, from each arm's warm-up SFT: all correct (\%) and mean reward. The PPO arm's Bitext adapter was retrained, so its start differs. Updates are GRPO / PPO; PPO makes two updates per batch after 20 critic-only steps, or one in the one-epoch row.}
-\label{tab:gpt2-massive}
-\centering
-\small
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{lrrrrrr}
-\toprule
- & & & \multicolumn{2}{c}{GRPO arm} & \multicolumn{2}{c}{PPO arm} \\
-\cmidrule(lr){4-5} \cmidrule(lr){6-7}
-Run & lr & Updates & \textbf{All correct} & Reward & \textbf{All correct} & Reward \\
-\midrule
-Warm-up SFT, start & $2\times10^{-4}$ & 3 epochs & 34.58 & 0.618 & 37.88 & 0.636 \\
-SFT control & $2\times10^{-4}$ & 680 & 74.77 & 0.858 & 75.01 & 0.861 \\
-SFT control & $10^{-5}$ & 680 & 47.71 & 0.709 & 49.19 & 0.717 \\
-RL & $10^{-5}$ & 1,360 / 2,678 & 54.06 & 0.753 & 60.50 & 0.787 \\
-RL, one PPO epoch & $10^{-5}$ & -- / 1,339 & -- & -- & 54.94 & 0.755 \\
-RL & $5\times10^{-5}$ & 1,360 / 2,678 & 68.03 & 0.823 & 68.52 & 0.830 \\
-SFT control, then RL & $5\times10^{-5}$ & 1,360 / 2,678 & \textbf{78.90} & \textbf{0.879} & \textbf{79.34} & \textbf{0.880} \\
-\bottomrule
-\end{tabular}
-\end{table}
+With each method at its best learning rate, SFT beats GRPO by 6.8\pp{}, 74.8\% at $2\times10^{-4}$ against 68.0\% at $5\times10^{-5}$: GRPO is right on 75 rows that SFT misses and wrong on 212 that SFT gets, $p=2.6\times10^{-16}$, and SFT needs about one eighth of GRPO's training time. Only at a shared rate of $10^{-5}$ does GRPO learn more, 54.1\% against 47.7\%. GRPO applied \emph{after} that SFT is the best GPT-2 run at 78.9\%, 4.1\pp{} higher, fixing 129 rows and regressing 45 with $p=1.4\times10^{-10}$, mostly on intent.
 
-With each method at its best learning rate, SFT beats GRPO by 6.8\pp{}: GRPO is right on 75 rows that SFT misses and wrong on 212 that SFT gets, $p=2.6\times10^{-16}$, and SFT needs about one eighth of GRPO's training time. Only at a shared rate of $10^{-5}$ does GRPO learn more, 54.1\% against 47.7\%. GRPO applied \emph{after} that SFT is the best GPT-2 run at 78.9\%, 4.1\pp{} higher, fixing 129 rows and regressing 45 with $p=1.4\times10^{-10}$, mostly on intent.
-
-PPO reproduces this picture. At its best rate, $5\times10^{-5}$, it reaches 68.52\%, within 0.5\pp{} of GRPO, fixing 660 rows and regressing 37 against its start ($p=1.4\times10^{-148}$), yet it trails its own SFT control by 6.5\pp. PPO after that SFT reaches 79.34\%, 4.3\pp{} above the control, fixing 157 rows and regressing 69 ($p=4.6\times10^{-9}$). Unlike on Gemma, PPO does not trail GRPO: at the Gemma rate of $10^{-5}$ it gains 22.6\pp{} from its start, fixing 515 rows and regressing 55, against 19.5\pp{} for GRPO. PPO makes twice as many policy updates, however. With one PPO epoch per batch, 1,339 updates against GRPO's 1,360, PPO reaches 54.94\%, a gain of 17.1\pp{} that fixes 401 rows and regresses 54 ($p=1.4\times10^{-66}$), close to GRPO's 19.5\pp. The gap at $10^{-5}$ therefore comes from the second update on each batch, not from the critic, which explains at most about 20\% of the return variance (none when PPO starts from the SFT control).
+PPO reproduces this picture. At its best rate, $5\times10^{-5}$, it reaches 68.52\%, within 0.5\pp{} of GRPO, fixing 660 rows and regressing 37 against its start ($p=1.4\times10^{-148}$), yet it trails its own SFT control by 6.5\pp. PPO after that SFT reaches 79.34\%, 4.3\pp{} above the control, fixing 157 rows and regressing 69 ($p=4.6\times10^{-9}$). Unlike on Gemma, PPO does not trail GRPO: at the Gemma rate of $10^{-5}$ it gains 22.6\pp{} from its start, fixing 515 rows and regressing 55, against 19.5\pp{} for GRPO. PPO makes twice as many policy updates, however. With one PPO epoch per batch, 1,339 updates against GRPO's 1,360, PPO reaches 54.94\%, a gain of 17.1\pp{} that fixes 401 rows and regresses 54 ($p=1.4\times10^{-66}$), close to GRPO's 19.5\pp. The gap at $10^{-5}$ therefore comes from the second update on each batch, not from the critic, which explains at most about 20\% of the return variance (none when PPO starts from the SFT control). DPO with the Gemma settings, from the PPO arm's warm-up, collapses to 2.66\% (Table~\ref{tab:massive}), fixing 5 rows and regressing 721: most outputs stop after the category key, so only 5.51\% comply with the schema.
 
 \section{Discussion}
 \label{sec:discussion}
