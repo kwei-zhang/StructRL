@@ -157,7 +157,7 @@ p { margin:0; }
 <div class="spacer"></div>
 <p class="names">Kaiwei Zhang · Yueheng Shi · Zishi Yang</p>
 <p class="affil">Department of Electrical and Computer Engineering, University of Toronto</p>
-<aside>(~20 s) Hi, we’re Kaiwei, Yueheng and Zishi. Our project asks one question: can reinforcement learning from a cheap, programmatic reward make small language models better at strict structured output than supervised fine-tuning alone? We compare three RL methods, DPO, GRPO and PPO, on a JSON classification task across three model sizes.</aside>
+<aside>(~10 s) Hi, we’re Kaiwei, Yueheng and Zishi. In our project, we use reinforcement learning to help small language models give correct JSON output.</aside>
 </section></div>
 <div class="frame"><section id="task" data-transition="fade">
 <p class="eyebrow">Problem</p>
@@ -185,7 +185,7 @@ p { margin:0; }
 <div class="fact"><p class="fact-k">Models</p><p class="fact-v">GPT-2 124M · Gemma 3 1B · Gemma 4 E2B, all LoRA r = 8</p></div>
 <div class="fact"><p class="fact-k">Scoring</p><p class="fact-v">Strict parser, greedy decoding, no repair or constrained decoding</p></div>
 </div>
-<aside>(~50 s) Our task is to classify a message and return only a JSON object. For example, for “play next song”, the category is play and the intent is play music. SFT only teaches the model to copy the correct answers. With RL, the model writes its own answers, and we score each one. Invalid JSON gets 0, a wrong schema gets 0.1, and the right schema gets 0.3 to 1, depending on the labels. We first run SFT on Bitext. All three models reach about 99 percent, so there is no room to improve. That’s why we run RL on MASSIVE, which has 60 new intents.</aside>
+<aside>(~50 s) Our task is to classify a message and return only a JSON object. For example, for “play next song”, the category is play and the intent is play music. SFT only teaches the model to copy the correct answers. With RL, the model writes its own answers, and we score each one with a reward function. It checks the JSON format first, then the labels, and gives a score from 0 to 1. We first run SFT on Bitext. All three models reach about 99 percent, so there is no room to improve. That’s why we run RL on MASSIVE, which has 60 new intents.</aside>
 </section></div>
 <div class="frame"><section id="methods" data-transition="fade">
 <p class="eyebrow">Method</p>
@@ -215,7 +215,7 @@ p { margin:0; }
 <p class="budget-item">Written from scratch in PyTorch + PEFT</p>
 </div>
 <p class="card-text">Gemma setup shown. GPT-2 starts from a 594-row warm-up SFT and uses 10,875 prompts.</p>
-<aside>(~50 s) We compare three RL methods. They all start from an SFT adapter. The first one is DPO, which is offline. We sample eight answers for each prompt, only once. Then we train on the best and worst pairs. The second one is GRPO, which is on-policy. We sample new answers at every step. The advantage is the reward compared with the group average. The third one is PPO. It uses the same sampling as GRPO, but it learns a value head to compute the advantage. On Gemma, all three methods use the same prompts and the same number of samples, so the comparison is fair. GPT-2 is different: it needs a small warm-up SFT first.</aside>
+<aside>(~50 s) We compare three RL methods. They all start from an SFT model. The first one is DPO, which is offline. We sample eight answers for each prompt, only once. Then we train on the best and worst pairs. The second one is GRPO, which is on-policy. We sample new answers at every step, and compare each one with the group average. The third one is PPO. It uses the same sampling as GRPO, but it trains a value head to predict the score. On Gemma, all three methods use the same prompts and the same number of samples, so the comparison is fair. GPT-2 needs a small warm-up first.</aside>
 </section></div>
 <div class="frame"><section id="results" class="footed" data-transition="fade">
 <p class="eyebrow">Results · all-correct % on MASSIVE dev (2,033 messages)</p>
