@@ -72,6 +72,33 @@ p { margin:0; }
 .band-k { font-size:24px; line-height:1.3; font-weight:600; letter-spacing:0.1em; text-transform:uppercase; color:#F2C14E; }
 .band-v { font-size:32px; line-height:1.35; color:#F7F6F2; margin-top:8px; }
 .band-next { font-size:24px; line-height:1.35; color:#AEB9CC; margin-top:12px; }
+.lesson-cards { display:flex; gap:40px; align-items:stretch; }
+.lesson-card { flex:1; display:flex; flex-direction:column; background:#FDFCF9; border:2px solid #DCD9D0; border-top:10px solid #1F63B8; border-radius:12px; padding:22px 30px 24px; }
+.lesson-card.wide { flex:1.35; }
+.lesson-card .num { font-size:32px; width:auto; margin-bottom:8px; }
+.lesson-card h3 { font-size:30px; line-height:1.2; }
+.lesson-card .lesson-text { font-size:24px; line-height:1.35; margin-top:12px; }
+.lesson-card .lesson-text + .lesson-text { margin-top:6px; }
+#takeaways > h2 { margin-bottom:32px; }
+.lesson-card .lesson-text strong { color:#14213D; font-weight:600; }
+.lesson-split { border-top:2px solid #DCD9D0; margin-top:12px; }
+.lesson-split + .lesson-text { margin-top:12px; }
+.bottom-line { margin-top:auto; padding-top:20px; }
+.bottom-line h2 { margin:0 0 20px; }
+.bottom-line-text { font-size:32px; line-height:1.35; color:#14213D; }
+.bottom-line-text strong { font-weight:700; }
+.lesson-list { list-style:none; margin:12px 0 0; padding:0; font-size:24px; line-height:1.35; color:#4A5568; }
+.lesson-list li { position:relative; padding-left:17px; }
+.lesson-list li + li { margin-top:4px; }
+.lesson-list li::before { content:""; position:absolute; left:1px; top:0.55em; width:7px; height:7px; border-radius:50%; background:#14213D; }
+.lesson-list strong { color:#14213D; font-weight:600; }
+.lesson-split + .lesson-list { margin-top:12px; }
+.lesson-text + .lesson-list { margin-top:6px; }
+.bottom-list { list-style:none; margin:0; padding:0; font-size:32px; line-height:1.35; color:#14213D; }
+.bottom-list li { position:relative; padding-left:28px; }
+.bottom-list li + li { margin-top:4px; }
+.bottom-list li::before { content:""; position:absolute; left:2px; top:0.5em; width:10px; height:10px; border-radius:50%; background:#14213D; }
+.bottom-list strong { font-weight:700; }
 
 /* takeaways with GPT-2 panel */
 .split { display:flex; gap:72px; }

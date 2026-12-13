@@ -21,7 +21,3 @@ python Presentation/build.py --pdf
 3. **Three RL methods, one starting point**: DPO, GRPO and PPO from the same SFT adapter, matched budget (~60 s)
 4. **GRPO > PPO > DPO on both Gemma models**: all-correct on MASSIVE dev for Gemma 4 E2B, Gemma 3 1B and GPT-2 (~90 s)
 5. **What we learned**: three takeaways and the bottom line (~60 s)
-
-## To do
-
-- Rebuild `StructRL_Slides.pdf` with `python Presentation/build.py --pdf`: slide 4 now has the GPT-2 DPO (2.7%) and PPO (68.5%) bars in the HTML, but the PDF still shows the `TBD` placeholders.
