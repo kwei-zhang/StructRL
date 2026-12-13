@@ -7,19 +7,16 @@
 <p class="tag">Offline</p>
 <h3>DPO</h3>
 <p class="card-text">Sample 8 answers per prompt from the frozen SFT adapter once, then train on best-vs-worst pairs.</p>
-<p class="cost">≈1.1–1.2 h on one A100</p>
 </div>
 <div class="card grpo">
 <p class="tag">On-policy</p>
 <h3>GRPO</h3>
 <p class="card-text">Each step: 8 prompts × 8 samples from the current policy. Advantage = reward standardized within the group.</p>
-<p class="cost">≈2.2–2.9 h on one A100</p>
 </div>
 <div class="card ppo">
 <p class="tag">On-policy</p>
 <h3>PPO</h3>
 <p class="card-text">Same rollouts as GRPO, but a learned value head with GAE and a clipped surrogate, 2 epochs per batch.</p>
-<p class="cost">≈3.5–4.3 h on one A100</p>
 </div>
 </div>
 <div class="budget">
@@ -28,5 +25,6 @@
 <p class="budget-item">Same strict reward</p>
 <p class="budget-item">Written from scratch in PyTorch + PEFT</p>
 </div>
-<aside>(~60 s) All three methods start from the same Bitext SFT adapter, which is also the frozen reference for the KL penalty. DPO is offline: we sample eight answers per prompt from the frozen adapter once, and train on best-versus-worst pairs. GRPO is on-policy: every step samples eight answers for each of eight prompts from the current policy, and uses each answer’s reward, standardized within its group, as the advantage. PPO uses exactly GRPO’s rollouts but learns a value head, with GAE and clipping, so GRPO and PPO differ only in the baseline. The key point is the matched budget: every method sees the same prompts and draws the same 91,784 samples, so the comparison is fair. DPO is cheapest, PPO most expensive.</aside>
+<p class="card-text">Gemma setup shown. GPT-2 starts from a 594-row warm-up SFT and uses 10,875 prompts.</p>
+<aside>(~50 s) We compare three RL methods. They all start from an SFT adapter. The first one is DPO, which is offline. We sample eight answers for each prompt, only once. Then we train on the best and worst pairs. The second one is GRPO, which is on-policy. We sample new answers at every step. The advantage is the reward compared with the group average. The third one is PPO. It uses the same sampling as GRPO, but it learns a value head to compute the advantage. On Gemma, all three methods use the same prompts and the same number of samples, so the comparison is fair. GPT-2 is different: it needs a small warm-up SFT first.</aside>
 </section>

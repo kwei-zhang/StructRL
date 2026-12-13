@@ -158,7 +158,7 @@ p { margin:0; }
 <div class="fact"><p class="fact-k">Models</p><p class="fact-v">GPT-2 124M · Gemma 3 1B · Gemma 4 E2B, all LoRA r = 8</p></div>
 <div class="fact"><p class="fact-k">Scoring</p><p class="fact-v">Strict parser, greedy decoding, no repair or constrained decoding</p></div>
 </div>
-<aside>(~60 s) Models behind software interfaces must return output that a strict parser accepts and that carries the right content. Our task: classify a message and return only a JSON object with a category and an intent. We score with no repair and no constrained decoding, so a Markdown fence or one extra sentence fails. That scorer gives us an exact reward for free: 0 for invalid JSON, 0.1 for a wrong schema, 0.3 once the schema is right, and up to 1 as the labels become correct. We first fine-tune on Bitext customer support, where SFT already reaches over 99 percent, so there is no headroom left. The RL comparison therefore moves to MASSIVE, a new label space with 18 scenarios and 60 intents. We study three sizes: GPT-2 124M, Gemma 3 1B and Gemma 4 E2B, all with LoRA.</aside>
+<aside>(~50 s) Our task is to classify a message and return only a JSON object. For example, for “play next song”, the category is play and the intent is play music. SFT only teaches the model to copy the correct answers. With RL, the model writes its own answers, and we score each one. Invalid JSON gets 0, a wrong schema gets 0.1, and the right schema gets 0.3 to 1, depending on the labels. We first run SFT on Bitext. All three models reach about 99 percent, so there is no room to improve. That’s why we run RL on MASSIVE, which has 60 new intents.</aside>
 </section></div>
 <div class="frame"><section id="methods" data-transition="fade">
 <p class="eyebrow">Method</p>
@@ -169,19 +169,16 @@ p { margin:0; }
 <p class="tag">Offline</p>
 <h3>DPO</h3>
 <p class="card-text">Sample 8 answers per prompt from the frozen SFT adapter once, then train on best-vs-worst pairs.</p>
-<p class="cost">≈1.1–1.2 h on one A100</p>
 </div>
 <div class="card grpo">
 <p class="tag">On-policy</p>
 <h3>GRPO</h3>
 <p class="card-text">Each step: 8 prompts × 8 samples from the current policy. Advantage = reward standardized within the group.</p>
-<p class="cost">≈2.2–2.9 h on one A100</p>
 </div>
 <div class="card ppo">
 <p class="tag">On-policy</p>
 <h3>PPO</h3>
 <p class="card-text">Same rollouts as GRPO, but a learned value head with GAE and a clipped surrogate, 2 epochs per batch.</p>
-<p class="cost">≈3.5–4.3 h on one A100</p>
 </div>
 </div>
 <div class="budget">
@@ -190,7 +187,8 @@ p { margin:0; }
 <p class="budget-item">Same strict reward</p>
 <p class="budget-item">Written from scratch in PyTorch + PEFT</p>
 </div>
-<aside>(~60 s) All three methods start from the same Bitext SFT adapter, which is also the frozen reference for the KL penalty. DPO is offline: we sample eight answers per prompt from the frozen adapter once, and train on best-versus-worst pairs. GRPO is on-policy: every step samples eight answers for each of eight prompts from the current policy, and uses each answer’s reward, standardized within its group, as the advantage. PPO uses exactly GRPO’s rollouts but learns a value head, with GAE and clipping, so GRPO and PPO differ only in the baseline. The key point is the matched budget: every method sees the same prompts and draws the same 91,784 samples, so the comparison is fair. DPO is cheapest, PPO most expensive.</aside>
+<p class="card-text">Gemma setup shown. GPT-2 starts from a 594-row warm-up SFT and uses 10,875 prompts.</p>
+<aside>(~50 s) We compare three RL methods. They all start from an SFT adapter. The first one is DPO, which is offline. We sample eight answers for each prompt, only once. Then we train on the best and worst pairs. The second one is GRPO, which is on-policy. We sample new answers at every step. The advantage is the reward compared with the group average. The third one is PPO. It uses the same sampling as GRPO, but it learns a value head to compute the advantage. On Gemma, all three methods use the same prompts and the same number of samples, so the comparison is fair. GPT-2 is different: it needs a small warm-up SFT first.</aside>
 </section></div>
 <div class="frame"><section id="results" class="footed" data-transition="fade">
 <p class="eyebrow">Results · all-correct % on MASSIVE dev (2,033 messages)</p>
