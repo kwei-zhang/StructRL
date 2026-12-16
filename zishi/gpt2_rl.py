@@ -608,6 +608,7 @@ class PPOConfig:
     value_lr: float = 1e-4
     value_hidden: int = 256
     critic_warmup_steps: int = 20
+    critic_lora: bool = False        # the critic gets its own GPT-2 + LoRA (from the SFT adapter, lr value_lr)
     micro_batch: int = 8
     max_steps: int | None = None
     # Monitoring, selection and checkpoints only; they do not change the training.
@@ -620,6 +621,7 @@ class PPOConfig:
         # `_e<k>` only when ppo_epochs is not the default 2, so the folders of the earlier runs keep their names.
         suffix = ((f"_e{self.ppo_epochs}" if self.ppo_epochs != 2 else "")
                   + (f"_cl{self.critic_lam:g}" if self.critic_lam is not None and self.critic_lam != self.lam else "")
+                  + ("_clora" if self.critic_lora else "")
                   + (f"_n{self.max_prompts}" if self.max_prompts else "") + (f"_s{self.max_steps}" if self.max_steps else ""))
         return (f"gpt2_ppo_p{self.prompts_per_step}_g{self.group_size}_kl{self.kl_coef:g}_lr{self.learning_rate:g}"
                 f"{suffix}")
@@ -628,11 +630,13 @@ class PPOConfig:
 CADENCE = ("eval_every", "save_every", "eval_batch_size", "micro_batch")
 
 
-def save_checkpoint(run_dir, policy, value_head, optimizer, generator, state):
+def save_checkpoint(run_dir, policy, value_head, optimizer, generator, state, critic=None):
     """Write the checkpoint to a temporary folder, then swap it in, so a disconnect cannot corrupt it."""
     temporary, final = Path(run_dir) / "checkpoint.tmp", Path(run_dir) / "checkpoint"
     shutil.rmtree(temporary, ignore_errors=True)
     policy.save_pretrained(temporary / "adapter")
+    if critic is not None:
+        critic.save_pretrained(temporary / "critic_adapter")
     torch.save({"value_head": value_head.state_dict(), "optimizer": optimizer.state_dict(),
                 "generator": generator.get_state(), "torch_rng": torch.get_rng_state(),
                 "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
@@ -665,9 +669,10 @@ def run_ppo(config, sft_dir, root, task, full_eval=True, method="ppo"):
     steps = len(examples) // config.prompts_per_step
     steps = min(steps, config.max_steps) if config.max_steps else steps
     adapter = Path(sft_dir) / "best_adapter"
-    # `critic_lam` is left out when unset, so the folders of the runs before it existed still resume.
+    # `critic_lam` and `critic_lora` are left out when unset, so the folders of the runs before them still resume.
     run_config = {**{k: v for k, v in asdict(config).items()
-                     if k not in CADENCE and not (k == "critic_lam" and v is None)}, "task": task.name,
+                     if k not in CADENCE and not (k == "critic_lam" and v is None)
+                     and not (k == "critic_lora" and not v)}, "task": task.name,
                   "select": task.select, "sft_adapter_sha256": adapter_sha(sft_dir),
                   "source_ids_sha256": sha256_json([ex["source_id"] for ex in examples]), "steps": steps,
                   "max_new_tokens": MAX_NEW_TOKENS, "sampler": "temperature, top_k 0, top_p 1"}
@@ -686,7 +691,13 @@ def run_ppo(config, sft_dir, root, task, full_eval=True, method="ppo"):
     policy_params = [p for p in policy.parameters() if p.requires_grad]
     value_head = make_value_head(policy.get_base_model().get_output_embeddings().in_features,
                                  config.value_hidden).to(device)
-    value_params = list(value_head.parameters())
+    critic = None
+    if config.critic_lora:
+        # A second GPT-2 with its own LoRA, started from the SFT adapter; only the value loss trains it.
+        critic = load_adapter(checkpoint / "critic_adapter" if resume else adapter, device, trainable=True)
+        critic.eval()
+    value_params = list(value_head.parameters()) + ([p for p in critic.parameters() if p.requires_grad]
+                                                    if critic is not None else [])
     optimizer = torch.optim.AdamW([{"params": policy_params, "lr": config.learning_rate},
                                    {"params": value_params, "lr": config.value_lr}], weight_decay=0.0)
     generator = torch.Generator().manual_seed(config.seed * 7919)
@@ -722,12 +733,13 @@ def run_ppo(config, sft_dir, root, task, full_eval=True, method="ppo"):
         _, has_signal = group_advantages(rewards, config.group_size)
         ppo_targets, target_stats = ppo_rollout_targets(policy, reference, value_head, batch, scores,
                                                         kl_coef=config.kl_coef, gamma=config.gamma, lam=config.lam,
-                                                        micro_batch=config.micro_batch, critic_lam=config.critic_lam)
+                                                        micro_batch=config.micro_batch, critic_lam=config.critic_lam,
+                                                        critic=critic)
         train_policy = step > config.critic_warmup_steps
         stats = ppo_update(policy, value_head, optimizer, batch, ppo_targets, train_policy=train_policy,
                            ppo_epochs=config.ppo_epochs, clip_eps=config.clip_eps, value_clip=config.value_clip,
                            vf_coef=config.vf_coef, micro_batch=config.micro_batch, policy_params=policy_params,
-                           value_params=value_params, generator=generator)
+                           value_params=value_params, generator=generator, critic=critic)
         lengths = batch["completion_mask"].sum(dim=1).float()
         record = {"step": step, "policy_updated": train_policy, "mean_reward": rewards.mean().item(),
                   "sample_all_correct": sum(s["all_correct"] for s in scores) / len(scores),
@@ -758,14 +770,16 @@ def run_ppo(config, sft_dir, root, task, full_eval=True, method="ppo"):
             print(f"Step {step}: {task.eval_split}[:{config.val_subset_size}] all correct "
                   f"{result['all_correct']:.1%}{note}", flush=True)
         if step % config.save_every == 0 or step == steps:
-            save_checkpoint(run_dir, policy, value_head, optimizer, generator, state)
+            save_checkpoint(run_dir, policy, value_head, optimizer, generator, state, critic)
 
     policy.save_pretrained(run_dir / "adapter")
     tokenizer.save_pretrained(run_dir / "adapter")
     torch.save(value_head.state_dict(), run_dir / "value_head.pt")
+    if critic is not None:
+        critic.save_pretrained(run_dir / "critic_adapter")
     write_json(run_dir / "train_log.json", {"steps": state["log"], "subset_evals": state["evals"],
                                             "best_step": state["best_step"], "best_score": state["best_score"]})
-    del policy, reference
+    del policy, reference, critic
     shutil.rmtree(checkpoint, ignore_errors=True)  # the final adapter and log replace it
     if not full_eval:
         write_json(run_dir / "summary.json", {"status": "complete", "method": method, "task": task.name,
