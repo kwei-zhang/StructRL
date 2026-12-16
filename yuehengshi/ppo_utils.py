@@ -37,8 +37,12 @@ def _pack(rows, shape, device):
     return out.to(device)
 
 
-def ppo_rollout_targets(policy, reference, value_head, batch, scores, *, kl_coef, gamma, lam, micro_batch):
-    """Old log-probs, reference log-probs and old values of the sampled completions, then GAE targets."""
+def ppo_rollout_targets(policy, reference, value_head, batch, scores, *, kl_coef, gamma, lam, micro_batch,
+                        critic_lam=None):
+    """Old log-probs, reference log-probs and old values of the sampled completions, then GAE targets.
+
+    `critic_lam` (None: `lam`) is the GAE lambda of the value targets only; see `utils.gemma_rl.ppo_targets`.
+    """
     n, length = batch["completion_ids"].shape
     lengths = batch["completion_mask"].sum(dim=1).tolist()
     old_logps, old_values, ref_logps = [], [], []
@@ -52,7 +56,7 @@ def ppo_rollout_targets(policy, reference, value_head, batch, scores, *, kl_coef
             old_values.append(value_head(hidden.float()).squeeze(-1))
             ref_logps.append(completion_token_logps(reference, *args))
     old_logps, old_values, ref_logps = (_rows(torch.cat(t), lengths) for t in (old_logps, old_values, ref_logps))
-    config = SimpleNamespace(kl_coef=kl_coef, gamma=gamma, lam=lam)
+    config = SimpleNamespace(kl_coef=kl_coef, gamma=gamma, lam=lam, critic_lam=critic_lam)
     advantages, returns, stats = ppo_targets(config, scores, old_logps, ref_logps, old_values)
     device = batch["completion_ids"].device
     targets = {name: _pack(rows, (n, length), device) for name, rows in (

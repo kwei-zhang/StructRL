@@ -599,7 +599,8 @@ class PPOConfig:
     learning_rate: float = 1e-5      # policy (LoRA)
     kl_coef: float = 0.01            # per-token KL penalty in the reward
     gamma: float = 1.0
-    lam: float = 0.95
+    lam: float = 0.95                # GAE lambda of the policy advantages
+    critic_lam: float | None = None  # GAE lambda of the value targets; None: `lam` (1.0: Monte Carlo returns)
     ppo_epochs: int = 2
     clip_eps: float = 0.2
     value_clip: float = 0.2
@@ -618,6 +619,7 @@ class PPOConfig:
     def run_name(self):
         # `_e<k>` only when ppo_epochs is not the default 2, so the folders of the earlier runs keep their names.
         suffix = ((f"_e{self.ppo_epochs}" if self.ppo_epochs != 2 else "")
+                  + (f"_cl{self.critic_lam:g}" if self.critic_lam is not None and self.critic_lam != self.lam else "")
                   + (f"_n{self.max_prompts}" if self.max_prompts else "") + (f"_s{self.max_steps}" if self.max_steps else ""))
         return (f"gpt2_ppo_p{self.prompts_per_step}_g{self.group_size}_kl{self.kl_coef:g}_lr{self.learning_rate:g}"
                 f"{suffix}")
@@ -663,7 +665,9 @@ def run_ppo(config, sft_dir, root, task, full_eval=True, method="ppo"):
     steps = len(examples) // config.prompts_per_step
     steps = min(steps, config.max_steps) if config.max_steps else steps
     adapter = Path(sft_dir) / "best_adapter"
-    run_config = {**{k: v for k, v in asdict(config).items() if k not in CADENCE}, "task": task.name,
+    # `critic_lam` is left out when unset, so the folders of the runs before it existed still resume.
+    run_config = {**{k: v for k, v in asdict(config).items()
+                     if k not in CADENCE and not (k == "critic_lam" and v is None)}, "task": task.name,
                   "select": task.select, "sft_adapter_sha256": adapter_sha(sft_dir),
                   "source_ids_sha256": sha256_json([ex["source_id"] for ex in examples]), "steps": steps,
                   "max_new_tokens": MAX_NEW_TOKENS, "sampler": "temperature, top_k 0, top_p 1"}
@@ -718,7 +722,7 @@ def run_ppo(config, sft_dir, root, task, full_eval=True, method="ppo"):
         _, has_signal = group_advantages(rewards, config.group_size)
         ppo_targets, target_stats = ppo_rollout_targets(policy, reference, value_head, batch, scores,
                                                         kl_coef=config.kl_coef, gamma=config.gamma, lam=config.lam,
-                                                        micro_batch=config.micro_batch)
+                                                        micro_batch=config.micro_batch, critic_lam=config.critic_lam)
         train_policy = step > config.critic_warmup_steps
         stats = ppo_update(policy, value_head, optimizer, batch, ppo_targets, train_policy=train_policy,
                            ppo_epochs=config.ppo_epochs, clip_eps=config.clip_eps, value_clip=config.value_clip,
