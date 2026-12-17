@@ -123,6 +123,34 @@
       }
     }
   },
+  "PPO: gpt2_ppo_p8_g8_kl0.05_lr1e-05_e1": {
+    "folder": "/content/drive/MyDrive/StructRL_colab/outputs/gpt2/massive/ppo/gpt2_sft_medium_full_massive_pi10/gpt2_ppo_p8_g8_kl0.05_lr1e-05_e1",
+    "rates": {
+      "json_valid": 0.999508116084604,
+      "schema_compliant": 0.9901623216920806,
+      "category_correct": 0.7570093457943925,
+      "intent_correct": 0.5494343334972946,
+      "all_correct": 0.5494343334972946
+    },
+    "mean_reward": 0.7545499262174127,
+    "vs_sft": {
+      "delta_pp": {
+        "json_valid": 0.05,
+        "schema_compliant": 4.43,
+        "category_correct": 13.63,
+        "intent_correct": 16.72,
+        "all_correct": 17.07
+      },
+      "paired": {
+        "metric": "all_correct",
+        "rows": 2033,
+        "fixed": 401,
+        "regressed": 54,
+        "net": 347,
+        "sign_test_p": 1.3845425703893734e-66
+      }
+    }
+  },
   "PPO: gpt2_ppo_p8_g8_kl0.05_lr5e-05": {
     "folder": "/content/drive/MyDrive/StructRL_colab/outputs/gpt2/massive/ppo/gpt2_sft_medium_full_massive_pi10/gpt2_ppo_p8_g8_kl0.05_lr5e-05",
     "rates": {
@@ -148,6 +176,62 @@
         "regressed": 37,
         "net": 623,
         "sign_test_p": 1.4013745402680795e-148
+      }
+    }
+  },
+  "PPO: gpt2_ppo_p8_g8_kl0.05_lr5e-05_cl1": {
+    "folder": "/content/drive/MyDrive/StructRL_colab/outputs/gpt2/massive/ppo/gpt2_sft_medium_full_massive_pi10/gpt2_ppo_p8_g8_kl0.05_lr5e-05_cl1",
+    "rates": {
+      "json_valid": 0.9985243482538121,
+      "schema_compliant": 0.9936055090998525,
+      "category_correct": 0.8327594687653713,
+      "intent_correct": 0.6866699458927693,
+      "all_correct": 0.6866699458927693
+    },
+    "mean_reward": 0.8300295130349238,
+    "vs_sft": {
+      "delta_pp": {
+        "json_valid": -0.05,
+        "schema_compliant": 4.77,
+        "category_correct": 21.2,
+        "intent_correct": 30.45,
+        "all_correct": 30.79
+      },
+      "paired": {
+        "metric": "all_correct",
+        "rows": 2033,
+        "fixed": 671,
+        "regressed": 45,
+        "net": 626,
+        "sign_test_p": 3.7457891697713396e-144
+      }
+    }
+  },
+  "PPO: gpt2_ppo_p8_g8_kl0.05_lr5e-05_clora": {
+    "folder": "/content/drive/MyDrive/StructRL_colab/outputs/gpt2/massive/ppo/gpt2_sft_medium_full_massive_pi10/gpt2_ppo_p8_g8_kl0.05_lr5e-05_clora",
+    "rates": {
+      "json_valid": 1.0,
+      "schema_compliant": 0.9970486965076242,
+      "category_correct": 0.8411214953271028,
+      "intent_correct": 0.7151992129857354,
+      "all_correct": 0.7151992129857354
+    },
+    "mean_reward": 0.843777668470241,
+    "vs_sft": {
+      "delta_pp": {
+        "json_valid": 0.1,
+        "schema_compliant": 5.12,
+        "category_correct": 22.04,
+        "intent_correct": 33.3,
+        "all_correct": 33.64
+      },
+      "paired": {
+        "metric": "all_correct",
+        "rows": 2033,
+        "fixed": 725,
+        "regressed": 41,
+        "net": 684,
+        "sign_test_p": 9.83744392976886e-163
       }
     }
   }

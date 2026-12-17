@@ -1,0 +1,102 @@
+{
+  "steps": [
+    {
+      "step": 1,
+      "policy_updated": false,
+      "mean_reward": 0.24374999105930328,
+      "sample_all_correct": 0.0625,
+      "sample_schema_compliant": 0.5,
+      "groups_with_signal": 1.0,
+      "mean_completion_tokens": 16.90625,
+      "truncation_rate": 0.0,
+      "kl": 0.0,
+      "explained_variance": 0.0,
+      "policy_loss": -0.030411146581172943,
+      "value_loss": 0.05002174014225602,
+      "clip_fraction": 0.0,
+      "entropy": 0.4023420065641403,
+      "approx_kl_old": -5.052335744215597e-09,
+      "grad_norm": 0.0,
+      "value_grad_norm": 3.194488525390625
+    },
+    {
+      "step": 2,
+      "policy_updated": false,
+      "mean_reward": 0.39218753576278687,
+      "sample_all_correct": 0.21875,
+      "sample_schema_compliant": 0.53125,
+      "groups_with_signal": 1.0,
+      "mean_completion_tokens": 16.40625,
+      "truncation_rate": 0.0,
+      "kl": 0.0,
+      "explained_variance": -0.007972769829461823,
+      "policy_loss": -0.024804781191051006,
+      "value_loss": 0.11370632844045758,
+      "clip_fraction": 0.0,
+      "entropy": 0.3677491173148155,
+      "approx_kl_old": 0.0,
+      "grad_norm": 0.0,
+      "value_grad_norm": 4.320298433303833
+    },
+    {
+      "step": 3,
+      "policy_updated": true,
+      "mean_reward": 0.5093750357627869,
+      "sample_all_correct": 0.25,
+      "sample_schema_compliant": 0.625,
+      "groups_with_signal": 1.0,
+      "mean_completion_tokens": 16.21875,
+      "truncation_rate": 0.0,
+      "kl": 0.0,
+      "explained_variance": -0.012040186217729287,
+      "policy_loss": -0.022909208200871944,
+      "value_loss": 0.1307815071195364,
+      "clip_fraction": 0.017658547963947058,
+      "entropy": 0.1799800805747509,
+      "approx_kl_old": 0.004954445405116775,
+      "grad_norm": 0.4465463310480118,
+      "value_grad_norm": 5.032218933105469
+    },
+    {
+      "step": 4,
+      "policy_updated": true,
+      "mean_reward": 0.4234374761581421,
+      "sample_all_correct": 0.125,
+      "sample_schema_compliant": 0.6875,
+      "groups_with_signal": 1.0,
+      "mean_completion_tokens": 16.28125,
+      "truncation_rate": 0.0,
+      "kl": 0.0033413088968070135,
+      "explained_variance": -0.06826619349536767,
+      "policy_loss": 0.0033477945253252983,
+      "value_loss": 0.06854849657975137,
+      "clip_fraction": 0.006981464801356196,
+      "entropy": 0.3231407217681408,
+      "approx_kl_old": 0.0018975485101910827,
+      "grad_norm": 0.7506215572357178,
+      "value_grad_norm": 2.3403087854385376
+    }
+  ],
+  "subset_evals": [
+    {
+      "step": 0,
+      "all_correct": 0.5,
+      "schema_compliant": 1.0,
+      "mean_reward": 0.7375
+    },
+    {
+      "step": 2,
+      "all_correct": 0.5,
+      "schema_compliant": 1.0,
+      "mean_reward": 0.7375
+    },
+    {
+      "step": 4,
+      "all_correct": 0.4375,
+      "schema_compliant": 1.0,
+      "mean_reward": 0.69375
+    }
+  ],
+  "best_step": 2,
+  "best_score": 0.5
+}

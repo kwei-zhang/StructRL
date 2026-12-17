@@ -4,7 +4,9 @@ The definitions follow Kaiwei's Gemma PPO (`utils/gemma_rl.py`), and `gae`, `mak
 `ppo_targets` are imported from there unchanged, so the two PPO runs use the same estimator:
 
 - The critic is a small MLP value head on the policy's final hidden state at each completion position.
-  It reads detached hidden states, so only the policy loss moves the LoRA weights.
+  It reads detached hidden states, so only the policy loss moves the LoRA weights. With `critic` (a
+  separate copy of the model with its own trainable LoRA), the value head reads the critic's hidden states
+  instead, and the value loss trains the critic's LoRA as well as the head.
 - Every completion token gets the reward -kl_coef * (log pi_old - log pi_ref); the strict reward is
   added at the last token. GAE (gamma, lambda) gives advantages, which are whitened over all tokens of the
   rollout batch; returns = advantages + values.
@@ -21,7 +23,7 @@ import torch
 from utils.gemma_rl import gae, make_value_head, ppo_targets  # noqa: F401  (gae is re-exported for tests)
 from yuehengshi.grpo_utils import completion_hidden_and_logps, completion_token_logps
 
-__all__ = ["make_value_head", "ppo_rollout_targets", "ppo_update"]
+__all__ = ["completion_hidden", "make_value_head", "ppo_rollout_targets", "ppo_update"]
 
 
 def _rows(tensor, lengths):
@@ -37,8 +39,25 @@ def _pack(rows, shape, device):
     return out.to(device)
 
 
-def ppo_rollout_targets(policy, reference, value_head, batch, scores, *, kl_coef, gamma, lam, micro_batch):
-    """Old log-probs, reference log-probs and old values of the sampled completions, then GAE targets."""
+def completion_hidden(model, prompt_ids, prompt_mask, completion_ids, completion_mask):
+    """Final hidden states at the positions that predict each completion token (no LM head)."""
+    input_ids = torch.cat([prompt_ids, completion_ids], dim=1)
+    attention = torch.cat([prompt_mask, completion_mask], dim=1)
+    position_ids = (attention.cumsum(dim=1) - 1).clamp(min=0)  # left-padded prompts, as in generate()
+    lm = model.get_base_model() if hasattr(model, "get_base_model") else model
+    hidden = lm.base_model(input_ids=input_ids, attention_mask=attention,
+                           position_ids=position_ids, use_cache=False).last_hidden_state
+    start = prompt_ids.shape[1]
+    return hidden[:, start - 1: start - 1 + completion_ids.shape[1]]
+
+
+def ppo_rollout_targets(policy, reference, value_head, batch, scores, *, kl_coef, gamma, lam, micro_batch,
+                        critic_lam=None, critic=None):
+    """Old log-probs, reference log-probs and old values of the sampled completions, then GAE targets.
+
+    `critic_lam` (None: `lam`) is the GAE lambda of the value targets only; see `utils.gemma_rl.ppo_targets`.
+    `critic` (None: the policy) is the model whose hidden states the value head reads.
+    """
     n, length = batch["completion_ids"].shape
     lengths = batch["completion_mask"].sum(dim=1).tolist()
     old_logps, old_values, ref_logps = [], [], []
@@ -48,11 +67,13 @@ def ppo_rollout_targets(policy, reference, value_head, batch, scores, *, kl_coef
             args = (batch["prompt_ids"][sl], batch["prompt_mask"][sl],
                     batch["completion_ids"][sl], batch["completion_mask"][sl])
             hidden, logps, _ = completion_hidden_and_logps(policy, *args)
+            if critic is not None:
+                hidden = completion_hidden(critic, *args)
             old_logps.append(logps)
             old_values.append(value_head(hidden.float()).squeeze(-1))
             ref_logps.append(completion_token_logps(reference, *args))
     old_logps, old_values, ref_logps = (_rows(torch.cat(t), lengths) for t in (old_logps, old_values, ref_logps))
-    config = SimpleNamespace(kl_coef=kl_coef, gamma=gamma, lam=lam)
+    config = SimpleNamespace(kl_coef=kl_coef, gamma=gamma, lam=lam, critic_lam=critic_lam)
     advantages, returns, stats = ppo_targets(config, scores, old_logps, ref_logps, old_values)
     device = batch["completion_ids"].device
     targets = {name: _pack(rows, (n, length), device) for name, rows in (
@@ -62,10 +83,11 @@ def ppo_rollout_targets(policy, reference, value_head, batch, scores, *, kl_coef
 
 
 def ppo_update(policy, value_head, optimizer, batch, targets, *, train_policy, ppo_epochs, clip_eps, value_clip,
-               vf_coef, micro_batch, policy_params, value_params, max_grad_norm=1.0, generator=None):
+               vf_coef, micro_batch, policy_params, value_params, max_grad_norm=1.0, generator=None, critic=None):
     """`ppo_epochs` optimizer steps over the rollout batch (shuffled micro-batches, gradients accumulated).
 
-    The loss is the mean over sequences of token-mean terms, as in grpo_step.
+    The loss is the mean over sequences of token-mean terms, as in grpo_step. With `critic`, the value head
+    reads the critic's hidden states with gradients, so `value_params` should hold the critic's LoRA weights too.
     """
     n = batch["completion_ids"].shape[0]
     totals = {"policy_loss": 0.0, "value_loss": 0.0, "clip_fraction": 0.0, "entropy": 0.0, "approx_kl_old": 0.0}
@@ -79,7 +101,8 @@ def ppo_update(policy, value_head, optimizer, batch, targets, *, train_policy, p
                     batch["completion_ids"][idx], batch["completion_mask"][idx])
             with nullcontext() if train_policy else torch.no_grad():
                 hidden, logps, logits = completion_hidden_and_logps(policy, *args)
-            values = value_head(hidden.detach().float()).squeeze(-1)
+            value_hidden = hidden.detach() if critic is None else completion_hidden(critic, *args)
+            values = value_head(value_hidden.float()).squeeze(-1)
             mask = batch["completion_mask"][idx].float()
             lengths = mask.sum(dim=1).clamp(min=1)
             old, advantages = targets["old_logps"][idx], targets["advantages"][idx]

@@ -256,14 +256,22 @@ def gae(rewards, values, gamma, lam):
 
 
 def ppo_targets(config, scores, old_logps, ref_logps, old_values):
-    """Per-token rewards (KL penalty plus the terminal reward), GAE advantages, and returns."""
+    """Per-token rewards (KL penalty plus the terminal reward), GAE advantages, and returns.
+
+    An optional `config.critic_lam` gives the value targets their own GAE lambda (decoupled GAE): the policy
+    advantages keep `config.lam`, and the returns the critic regresses on use `critic_lam` (1.0: the Monte Carlo
+    return, with no bootstrapping from the critic's own estimates). Unset or equal to `lam`, nothing changes.
+    """
     import torch
+    critic_lam = getattr(config, "critic_lam", None)
     advantages, returns, kls = [], [], []
     for score, old, ref, value in zip(scores, old_logps, ref_logps, old_values):
         kl = old - ref
         rewards = -config.kl_coef * kl
         rewards[-1] += score["reward"]
         advantage, target = gae(rewards, value, config.gamma, config.lam)
+        if critic_lam is not None and critic_lam != config.lam:
+            target = gae(rewards, value, config.gamma, critic_lam)[1]
         advantages.append(advantage)
         returns.append(target)
         kls.append(kl.sum().item())
