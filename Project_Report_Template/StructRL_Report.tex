@@ -32,20 +32,13 @@
 \title{Beyond Supervised Fine-Tuning: DPO, GRPO and PPO for Strict Structured Classification with Small Language Models}
 
 \author{%
-  Kaiwei Zhang\\
-  Department of Electrical and Computer Engineering\\
-  University of Toronto\\
-  \texttt{kwei.zhang@mail.utoronto.ca} \\
-  \And
-  Yueheng Shi\\
-  Department of Electrical and Computer Engineering\\
-  University of Toronto\\
-  \texttt{yh.shi@mail.utoronto.ca} \\
-  \And
-  Zishi Yang\\
-  Department of Electrical and Computer Engineering\\
-  University of Toronto\\
-  \texttt{zishi.yang@mail.utoronto.ca} \\
+  \begin{tabular}[t]{c@{\hspace{1.2em}}c@{\hspace{1.2em}}c}
+    Kaiwei Zhang & Yueheng Shi & Zishi Yang \\
+    {\footnotesize\texttt{kwei.zhang@mail.utoronto.ca}} &
+    {\footnotesize\texttt{yh.shi@mail.utoronto.ca}} &
+    {\footnotesize\texttt{zishi.yang@mail.utoronto.ca}}
+  \end{tabular}\\[4pt]
+  Department of Electrical and Computer Engineering, University of Toronto
 }
 
 \raggedbottom
@@ -54,7 +47,7 @@
 \maketitle
 
 \begin{abstract}
-LLMs used behind software interfaces must return output that a strict parser accepts \emph{and} that carries the right content. We ask whether reinforcement learning (RL) from a programmatic reward improves such output beyond supervised fine-tuning (SFT). A model classifies a message and returns only a JSON object \texttt{\{"category", "intent"\}}, scored with no repair and no constrained decoding. A shaped reward gives 0 for invalid JSON, 0.1 for a wrong schema and 0.3--1 by label accuracy; it drives DPO, GRPO and PPO, all started from the same LoRA SFT adapter with the same prompts and sampling budget. Transferring Gemma models from Bitext to MASSIVE, all three methods improve the SFT adapter significantly; GRPO is best, raising all-correct from 67.98\% to 85.05\% on Gemma~4 E2B and from 41.66\% to 78.50\% on Gemma~3 1B, followed by PPO and then DPO, whose offline pairs cover only 24--33\% of prompts. Smaller models gain more from RL as long as their samples vary in reward: GRPO mostly fixes the 1B model's schema errors and narrows its gap to E2B from 26.3 to 6.6\pp, while the 124M GPT-2 gets no RL signal until a small warm-up SFT. On GPT-2, a tuned SFT on the same rows beats GRPO, and GRPO after SFT adds a further 4.1\pp.
+LLMs behind software interfaces must produce output that a strict parser accepts \emph{and} that carries the right content. We test whether reinforcement learning (RL) from a deterministic reward improves strict JSON classification (\texttt{\{"category", "intent"\}}) beyond supervised fine-tuning (SFT), with no output repair or constrained decoding. Using a shaped parser-and-label reward, we compare DPO, GRPO and PPO from the same LoRA SFT adapter under a matched prompt and sampling budget across three model sizes (124M--E2B). Transferring Gemma models from Bitext to MASSIVE, all three methods significantly improve over SFT, ranking GRPO $>$ PPO $>$ DPO, while offline DPO is starved of distinct pairs. Smaller models gain more when their samples still vary in reward, whereas 124M GPT-2 needs a warm-up SFT for RL signal; on GPT-2, a tuned SFT on the same rows beats RL alone, and RL after SFT performs best.
 \end{abstract}
 
 \section*{Assentation of Teamwork}
@@ -135,11 +128,11 @@ Our proposal trained GPT-2 on mixed Easy/Medium/Hard formats; because the Medium
 
 \section{Methodology}
 \label{sec:method}
-All methods are written from scratch in PyTorch with Transformers~\cite{wolf2020transformers} and PEFT~\cite{peft} so that they share one sampler, scorer, reference model and evaluation loop. Gemma runs use bfloat16 on one A100.
+All methods are written from scratch in PyTorch with Transformers~\cite{wolf2020transformers} and PEFT~\cite{peft} so that they share one sampler, scorer, reference model and evaluation loop. Gemma runs use bfloat16 on one A100. All methods train only the LoRA parameters $\theta$ of the policy $\pi_\theta$; PPO also trains a value head.
 
-\paragraph{DPO.} For each pool prompt we sample $K=8$ completions from the frozen SFT adapter at temperature 1 and pair the highest-reward one, $y_w$, with the lowest, $y_l$, dropping prompts whose samples are identical or tie. DPO minimizes $-\log\sigma\big(\beta[\log\frac{\pi_\theta(y_w|x)}{\pi_{\mathrm{ref}}(y_w|x)}-\log\frac{\pi_\theta(y_l|x)}{\pi_{\mathrm{ref}}(y_l|x)}]\big)$ with $\beta=0.1$, lr $10^{-5}$, 2 epochs.
-\paragraph{GRPO.} Each step samples $G=8$ completions for each of 8 prompts from the current policy. A completion's advantage is its group-standardized reward $\hat A_i=(r_i-\bar r)/(\mathrm{std}(r)+\epsilon)$, applied to all its tokens, and the loss is $-\frac1G\sum_i\frac{1}{|y_i|}\sum_t[\hat A_i\log\pi_\theta(y_{i,t}|s_{i,t})-\beta\,\hat{\mathbb{D}}^{k3}_{i,t}]$ with the k3 KL estimator~\cite{schulman2020kl} $\hat{\mathbb{D}}^{k3}=\frac{\pi_{\mathrm{ref}}}{\pi_\theta}-\log\frac{\pi_{\mathrm{ref}}}{\pi_\theta}-1$, $\beta=0.04$, lr $10^{-5}$. A group whose 8 rewards tie gives no policy gradient.
-\paragraph{PPO} uses GRPO's exact rollouts. The critic is a value head, an MLP on the detached last hidden state warmed up for 20 steps; each token gets a KL penalty $-0.05(\log\pi_\theta-\log\pi_{\mathrm{ref}})$ and the last token also $R$. Advantages use GAE~\cite{schulman2016gae} with $\gamma=1$ and $\lambda=0.95$, whitened per batch, with the clipped surrogate $\min(\rho_t\hat A_t,\mathrm{clip}(\rho_t,0.8,1.2)\hat A_t)$, a clipped value loss, and 2 epochs per batch. GRPO and PPO thus differ only in the baseline, not in the amount of sampling.
+\paragraph{DPO} uses no critic network and updates only the LoRA policy $\pi_\theta$. For each pool prompt we sample $K=8$ completions from the frozen SFT adapter at temperature 1 and pair the highest-reward one, $y_w$, with the lowest, $y_l$, dropping prompts whose samples are identical or tie. Using summed completion token log-probabilities $\log\pi(y|x)=\sum_t\log\pi(y_t|s_t)$, DPO minimizes $-\log\sigma\big(\beta[\log\frac{\pi_\theta(y_w|x)}{\pi_{\mathrm{ref}}(y_w|x)}-\log\frac{\pi_\theta(y_l|x)}{\pi_{\mathrm{ref}}(y_l|x)}]\big)$ with $\beta=0.1$, lr $10^{-5}$, 2 epochs.
+\paragraph{GRPO} also uses no critic network. Each step samples $G=8$ completions for each of 8 prompts from the current policy. A completion's advantage is its group-standardized reward $\hat A_i=(r_i-\bar r)/(\mathrm{std}(r)+\epsilon)$, applied to all its tokens. With one update per rollout batch (so importance ratio $\rho_t=1$ and no clipping), the loss averages token-means across the batch: $-\frac1G\sum_i\frac{1}{|y_i|}\sum_t[\hat A_i\log\pi_\theta(y_{i,t}|s_{i,t})-\beta\,\hat{\mathbb{D}}^{k3}_{i,t}]$ with the k3 KL estimator~\cite{schulman2020kl} $\hat{\mathbb{D}}^{k3}=\frac{\pi_{\mathrm{ref}}}{\pi_\theta}-\log\frac{\pi_{\mathrm{ref}}}{\pi_\theta}-1$, $\beta=0.04$, lr $10^{-5}$. A group whose 8 rewards tie gives no policy gradient.
+\paragraph{PPO} uses GRPO's exact rollouts. Its critic adds a 2-layer MLP value head $V_\phi$ (\texttt{Linear}$(d,256)\to\text{GELU}\to\text{Linear}(256,1)$, zero-initialized output, lr $10^{-4}$) on the detached last hidden state so critic gradients do not move the LoRA weights, warmed up for 20 steps. Each token gets a KL penalty $-0.05(\log\pi_{\mathrm{old}}-\log\pi_{\mathrm{ref}})$ and the last token also $R$. Advantages $\hat A_t$ and returns $\hat R_t$ use GAE~\cite{schulman2016gae} ($\gamma=1$, $\lambda=0.95$), with $\hat A_t$ whitened per batch. Over 2 epochs per batch with $\rho_t=\pi_\theta(y_t|s_t)/\pi_{\theta_{\mathrm{old}}}(y_t|s_t)$, PPO minimizes the token-mean loss $\max(-\rho_t\hat A_t,-\mathrm{clip}(\rho_t,0.8,1.2)\hat A_t) + 0.5\,L^{\mathrm{VF}}_t$, where $L^{\mathrm{VF}}_t=\frac12\max\big((V_\phi-\hat R_t)^2,(\mathrm{clip}(V_\phi,V_{\mathrm{old}}-0.2,V_{\mathrm{old}}+0.2)-\hat R_t)^2\big)$. GRPO and PPO thus differ mainly in the baseline and update count, not in the amount of sampling.
 
 \section{Numerical Experiments}
 \label{sec:experiments}
@@ -149,11 +142,8 @@ All numbers are from one training seed with the strict scorer; MASSIVE numbers a
 \label{sec:bitext}
 Zero-shot, GPT-2 and Gemma~3 1B score 0\% and Gemma~4 E2B scores 78.23\%; in the 1B outputs we inspected, the JSON is wrapped in a Markdown fence, which the scorer rejects. One epoch of LoRA SFT brings Gemma~3 1B to 99.33\% and E2B to 99.74\%, and full SFT brings GPT-2 to 99.1\%, as Appendix Table~\ref{tab:bitext} shows. With under one point of headroom, small GPT-2 DPO and GRPO pilots changed all-correct by less than one point, so the RL comparison moves to MASSIVE.
 
-\subsection{Gemma on MASSIVE: DPO vs.\ GRPO vs.\ PPO}
-\label{sec:massive}
-
 \begin{table}[t]
-\caption{MASSIVE dev, 2,033 messages. All post-SFT runs start from the Bitext SFT adapter and draw the same 91,784 samples. $\Delta$: all-correct change vs.\ the SFT adapter; fixed/regressed rows with a two-sided sign test. JSON validity is 100\% after SFT.}
+\caption{MASSIVE dev (2,033 messages), for Sections~\ref{sec:massive} and~\ref{sec:gpt2-massive}. Gemma runs start from the Bitext SFT adapter (91,784 samples); GPT-2 runs start from its 594-row warm-up SFT (8 samples for 10,875 rows) at lr $10^{-5}$. $\Delta$: all-correct change vs.\ SFT/warm-up; $p$: two-sided sign test. $^\dagger$From the GRPO arm's warm-up (34.58\%). JSON validity is 100\% on Gemma and $\ge 98.87\%$ on GPT-2.}
 \label{tab:massive}
 \centering
 \small
@@ -175,54 +165,43 @@ Model & Method & Schema & Intent & \textbf{All correct} & $\Delta$ & Fixed / reg
  & + DPO & 92.47 & 55.44 & 54.16 & +12.49 & 353 / 99 & 2e-34 \\
  & + PPO & 90.90 & 57.21 & 56.07 & +14.41 & 302 / 9 & 3e-77 \\
  & + GRPO & \textbf{99.85} & \textbf{78.65} & \textbf{78.50} & \textbf{+36.84} & 789 / 40 & 2e-181 \\
+\midrule
+\multirow{5}{*}{GPT-2}
+ & Bitext SFT & 0.00 & 1.18 & 0.00 & -- & -- & -- \\
+ & Warm-up SFT & 94.59 & 38.22 & 37.88 & -- & -- & -- \\
+ & + DPO & 5.51 & 2.66 & 2.66 & $-$35.22 & 5 / 721 & 1e-206 \\
+ & + PPO & 99.36 & \textbf{60.50} & \textbf{60.50} & \textbf{+22.63} & 515 / 55 & 1e-94 \\
+ & + GRPO$^\dagger$ & \textbf{99.51} & 54.06 & 54.06 & +19.48 & -- & -- \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\paragraph{Setup and benchmark.} The benchmarks are the Bitext SFT adapter and the zero-shot model. DPO uses 8 candidates per pool prompt; GRPO and PPO use 8 prompts $\times$ 8 samples per step for 1,435 steps, so all three draw the same 91,784 samples, about 1.42M tokens. The 1B runs reuse the E2B settings.
+\subsection{Gemma on MASSIVE: DPO vs.\ GRPO vs.\ PPO}
+\label{sec:massive}
 
-\paragraph{Results.} Table~\ref{tab:massive} shows that every method improves both adapters significantly, with the same ranking: GRPO $>$ PPO $>$ DPO. On E2B the SFT adapter already writes valid schemas, so the gains come from labels, mostly intent, which rises by 11.3, 13.1 and 16.8\pp{} for DPO, PPO and GRPO. On 1B the adapter still breaks the schema on 439 messages; GRPO cuts them from 439 to 3 and gains 36.8\pp, more than twice its E2B gain, while DPO and PPO gain about as much as on E2B and leave 153 and 185 violations. PPO regresses the fewest rows, 8 on E2B and 9 on 1B. On the selection subset GRPO was still rising at the end of training, with E2B best at its last step, while PPO peaked earlier and then declined.
 
-\paragraph{Why DPO lags, and cost.} The SFT adapter is nearly deterministic at temperature 1, with 1.47 distinct completions per prompt for E2B and 1.93 for 1B, so only 2,751 prompts on E2B and 3,809 on 1B yield a pair, 24\% and 33\% of the pool. On 1B, 3,053 of 3,809 rejected samples are schema violations, so many pairs teach format rather than labels; 1B DPO fits its pairs almost perfectly, with reward accuracy 0.98, yet gains no more than E2B DPO. Having sampled once from the frozen adapter, DPO cannot find new pairs as the policy improves. It is, however, the cheapest: about 1.1--1.2\,h on an A100, against 2.2--2.9\,h for GRPO and 3.5--4.3\,h for PPO, which makes two updates per batch and trains the critic.
+\paragraph{Setup and benchmark.} Baselines are the zero-shot model and Bitext SFT adapter; all three methods draw 91,784 samples ($\approx$1.42M tokens) in one pass (1,435 steps for GRPO/PPO), with 1B reusing E2B settings.
+
+\paragraph{Results.} Table~\ref{tab:massive} shows that every method improves both adapters significantly, with the same ranking: GRPO $>$ PPO $>$ DPO. On E2B the SFT adapter already writes valid schemas, so the gains come from labels, mostly intent, which rises by 11.3, 13.1 and 16.8\pp{} for DPO, PPO and GRPO. On 1B the adapter still breaks the schema on 439 messages; GRPO cuts them from 439 to 3 and gains 36.8\pp, more than twice its E2B gain, while DPO and PPO gain about as much as on E2B and leave 153 and 185 violations. PPO regresses the fewest rows, 8 on E2B and 9 on 1B. On the selection subset GRPO was still rising at the end of training, while PPO peaked earlier and then declined.
+
+\paragraph{Why DPO lags, and cost.} The SFT adapter is nearly deterministic at temperature 1, with 1.47 distinct completions per prompt for E2B and 1.93 for 1B, so only 2,751 prompts on E2B and 3,809 on 1B yield a pair, 24\% and 33\% of the pool. On 1B, 3,053 of 3,809 rejected samples are schema violations, so many pairs teach format rather than labels; 1B DPO fits its pairs almost perfectly, with reward accuracy 0.98, yet gains no more than E2B DPO. Having sampled once from the frozen adapter, DPO cannot find new pairs as the policy improves. It is the cheapest: about 1.1--1.2\,h on an A100, against 2.2--2.9\,h for GRPO and 3.5--4.3\,h for PPO (two updates per batch plus a critic).
 
 \subsection{GPT-2 on MASSIVE: GRPO and PPO vs.\ a matched SFT control}
 \label{sec:gpt2-massive}
-GPT-2's Bitext adapter writes valid JSON on MASSIVE but never a MASSIVE label, so 0\% of outputs are schema-compliant; in 58 checked outputs every category was a Bitext label or invented. Every sample earns 0.1, so GRPO has no gradient: a 1,205-step run stayed at 0\%. A warm-up SFT on 594 MASSIVE rows, 10 per intent, gives a 34.58\% start, after which half of the prompts have a correct sample. From there, GRPO and an SFT control train one epoch on the same 10,875 rows, as listed in Table~\ref{tab:gpt2-massive}. A second arm repeats this protocol with PPO in place of GRPO: the same warm-up rows, pool, prompt order, scorer and Gemma PPO settings. Its Bitext adapter was retrained with the same recipe, so its warm-up starts at 37.88\%; we therefore compare the two arms by their change from their own start, and their SFT controls agree within 1.5\pp.
+GPT-2's Bitext adapter writes valid JSON on MASSIVE but never a MASSIVE category, so 0\% of outputs are schema-compliant; in 58 checked outputs every category was a Bitext label or invented. Every sample earns 0.1, so GRPO has no gradient: a 1,205-step run stayed at 0\%. A warm-up SFT on 594 MASSIVE rows, 10 per intent, gives a 34.58\% start, after which half of the prompts have a correct sample. From there, GRPO and an SFT control train one epoch on the same 10,875 rows, the control on their gold labels; Table~\ref{tab:massive} lists the runs at the Gemma rate of $10^{-5}$. A second arm repeats this protocol with PPO in place of GRPO: the same warm-up rows, pool, prompt order, scorer and Gemma PPO settings. Its Bitext adapter was retrained with the same recipe, so its warm-up starts at 37.88\%; we therefore compare the two arms by their change from their own start, and their SFT controls agree within 1.5\pp.
 
-\begin{table}[t]
-\caption{GPT-2 on the 2,033 MASSIVE dev messages after one epoch on the same 10,875 rows, from each arm's warm-up SFT: all correct (\%) and mean reward. The PPO arm's Bitext adapter was retrained, so its start differs. Updates are GRPO / PPO; PPO makes two updates per batch after 20 critic-only steps.}
-\label{tab:gpt2-massive}
-\centering
-\small
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{lrrrrrr}
-\toprule
- & & & \multicolumn{2}{c}{GRPO arm} & \multicolumn{2}{c}{PPO arm} \\
-\cmidrule(lr){4-5} \cmidrule(lr){6-7}
-Run & lr & Updates & \textbf{All correct} & Reward & \textbf{All correct} & Reward \\
-\midrule
-Warm-up SFT, start & $2\times10^{-4}$ & 3 epochs & 34.58 & 0.618 & 37.88 & 0.636 \\
-SFT control & $2\times10^{-4}$ & 680 & 74.77 & 0.858 & 75.01 & 0.861 \\
-SFT control & $10^{-5}$ & 680 & 47.71 & 0.709 & 49.19 & 0.717 \\
-RL & $10^{-5}$ & 1,360 / 2,678 & 54.06 & 0.753 & 60.50 & 0.787 \\
-RL & $5\times10^{-5}$ & 1,360 / 2,678 & 68.03 & 0.823 & 68.52 & 0.830 \\
-SFT control, then RL & $5\times10^{-5}$ & 1,360 / 2,678 & \textbf{78.90} & \textbf{0.879} & \textbf{79.34} & \textbf{0.880} \\
-\bottomrule
-\end{tabular}
-\end{table}
+With each method at its best learning rate, SFT beats GRPO by 6.8\pp{}, 74.8\% at $2\times10^{-4}$ against 68.0\% at $5\times10^{-5}$: GRPO is right on 75 rows that SFT misses and wrong on 212 that SFT gets, $p=2.6\times10^{-16}$, and SFT needs about one eighth of GRPO's training time. Only at a shared rate of $10^{-5}$ does GRPO learn more, 54.1\% against 47.7\%. GRPO \emph{after} that SFT reaches 78.9\% (+4.1\pp, 129 fixed / 45 regressed, $p=1.4\times10^{-10}$), mostly on intent.
 
-With each method at its best learning rate, SFT beats GRPO by 6.8\pp{}: GRPO is right on 75 rows that SFT misses and wrong on 212 that SFT gets, $p=2.6\times10^{-16}$, and SFT needs about one eighth of GRPO's training time. Only at a shared rate of $10^{-5}$ does GRPO learn more, 54.1\% against 47.7\%. GRPO applied \emph{after} that SFT is the best GPT-2 run at 78.9\%, 4.1\pp{} higher, fixing 129 rows and regressing 45 with $p=1.4\times10^{-10}$, mostly on intent.
-
-PPO reproduces this picture. At its best rate, $5\times10^{-5}$, it reaches 68.52\%, within 0.5\pp{} of GRPO, fixing 660 rows and regressing 37 against its start ($p=1.4\times10^{-148}$), yet it trails its own SFT control by 6.5\pp. PPO after that SFT reaches 79.34\%, 4.3\pp{} above the control, fixing 157 rows and regressing 69 ($p=4.6\times10^{-9}$). Unlike on Gemma, PPO does not trail GRPO: at the Gemma rate of $10^{-5}$ it gains 22.6\pp{} from its start, fixing 515 rows and regressing 55, against 19.5\pp{} for GRPO. PPO makes twice as many policy updates, however, and its critic explains at most about 20\% of the return variance (none when PPO starts from the SFT control), so this gap may come from the second update rather than from the critic; a run with one PPO epoch per batch, which matches GRPO's update count, separates the two.
+PPO reproduces this picture. At its best rate, $5\times10^{-5}$, it reaches 68.52\%, within 0.5\pp{} of GRPO, fixing 660 rows and regressing 37 against its start ($p=1.4\times10^{-148}$), yet it trails its own SFT control by 6.5\pp. PPO after that SFT reaches 79.34\%, 4.3\pp{} above the control, fixing 157 rows and regressing 69 ($p=4.6\times10^{-9}$). Unlike on Gemma, PPO does not trail GRPO: at the Gemma rate of $10^{-5}$ it gains 22.6\pp{} from its start, fixing 515 rows and regressing 55, against 19.5\pp{} for GRPO. PPO makes twice as many policy updates, however. With one PPO epoch per batch, 1,339 updates against GRPO's 1,360, PPO reaches 54.94\%, a gain of 17.1\pp{} that fixes 401 rows and regresses 54 ($p=1.4\times10^{-66}$), close to GRPO's 19.5\pp. The gap at $10^{-5}$ therefore comes from the second update on each batch, not from the critic, whose \textbf{explained variance $1-\mathrm{Var}(R-V)/\mathrm{Var}(R)$ (return $R$, value $V$; higher means a more accurate $V$)} is at most $\approx 20\%$ (none when PPO starts from the SFT control). \textbf{Following presentation feedback on PPO's critic, three ablations separate the critic's target from its capacity. Removing GAE bootstrapping ($\lambda=1$) at $5\times10^{-5}$ leaves accuracy essentially unchanged (68.67\% vs.\ 68.52\%, +0.15\pp), and combining $\lambda=1$, lower KL (0.01), a wider MLP (512), 60-step warm-up, looser value clip (0.5) and mean-reward bias initialization at $10^{-5}$ adds only +1.1\pp{} over baseline PPO's gain (+23.8 vs.\ +22.6\pp, reaching 58.34\% from the 34.58\% start) while explained variance remains $\approx 15\%$. A separate LoRA critic (its own GPT-2 copy, same value head) instead raises training-time explained variance to $\approx 50\%$ and PPO at $5\times10^{-5}$ to 71.52\%, 3.0\pp{} above baseline PPO (725 fixed, 41 regressed, $p=1.0\times10^{-162}$), at $\approx 1.9\times$ the training time.} The bottleneck is thus the critic's capacity, not its target. DPO from the PPO arm's warm-up collapses (Table~\ref{tab:massive}): most outputs stop after the \texttt{category} key, a case of likelihood displacement~\cite{razin2025displacement} (Appendix~\ref{app:displacement}).
 
 \section{Discussion}
 \label{sec:discussion}
-\paragraph{RQ1.} RL improves on SFT when there is headroom: on Bitext there is nothing to gain, while on MASSIVE all three methods improve both Gemma adapters significantly, by 11 to 37\pp. On-policy methods beat offline DPO on both models, and GRPO beats PPO by 3.8\pp{} on E2B and 22.4\pp{} on 1B. DPO is cheapest but starved of pairs; PPO is the most conservative but costs about 1.5$\times$ GRPO. Why PPO lags so much on 1B is open: its untuned per-token KL penalty may hold it too close to an adapter that still breaks the schema.
-\paragraph{RQ2.} Model size sets where the SFT adapter starts, and the start sets what RL can add. E2B's Bitext adapter already writes the MASSIVE schema, so RL only refines labels and GRPO adds 17.1\pp. The 1B adapter still breaks the schema on 439 messages, an error the reward exposes cheaply, so GRPO adds 36.8\pp{} and narrows the gap to E2B from 26.3 to 6.6\pp; the smaller model's samples are also more diverse, 1.93 against 1.47 distinct completions per prompt, which gives DPO more pairs. GPT-2 writes no MASSIVE label at all, so every sample earns the same reward and RL has no gradient until a warm-up SFT, after which GRPO adds 33\pp. Smaller models thus gain more from RL, as long as some of their samples earn more reward than others; measuring sample diversity and the share of groups with reward variance before training predicts the GPT-2 failure. With one model per size, and size confounded with model family and pretraining, this is a trend rather than a scaling law.
-\paragraph{RQ3.} Because the reward uses gold labels, a gain over the start does not by itself show that RL beats SFT. On GPT-2 a tuned SFT on the same rows beats GRPO, and the best result comes from GRPO on top of it; RL is complementary to SFT here, not a replacement. The Gemma runs lack this control, so their gains show that RL can adapt a model to a new label space from the reward alone, not that RL beats SFT.
+\paragraph{RQ1.} RL improves on SFT when headroom exists: nothing is gained on Bitext, whereas on MASSIVE all three methods significantly improve both Gemma adapters. On-policy RL beats offline DPO on both Gemma models, with GRPO ranking first overall and PPO achieving the fewest regressions at roughly $1.5\times$ GRPO's compute cost. DPO is cheapest but starved of pairs on Gemma, and on GPT-2 it collapses despite 97\% pair coverage by dropping the \texttt{intent} key—the only run that hurts performance. Why PPO trails GRPO on Gemma remains open: beyond an untuned per-token KL penalty inside the GAE reward on 1B, our GPT-2 ablations point to the critic's capacity (Section~\ref{sec:gpt2-massive}), and whether a LoRA critic closes the gap on Gemma is untested.
+\paragraph{RQ2.} Model size sets the starting point, which determines what RL can add. E2B's Bitext adapter already satisfies the MASSIVE schema so RL mainly refines labels, whereas 1B still breaks the schema often—an error the reward exposes cheaply—allowing GRPO to largely close the gap to E2B, while higher sample diversity also gives DPO more pairs. GPT-2 produces no valid MASSIVE labels initially, yielding zero reward variance and no gradient until a warm-up SFT; after warm-up its schema is mostly intact, so RL again mainly refines labels. Smaller models thus gain more when their start leaves cheaply verifiable errors and their samples vary in reward; checking sample diversity and reward-variance rate upfront predicts the GPT-2 failure. With one model per size (confounded with family and pretraining), this is a trend rather than a scaling law.
+\paragraph{RQ3.} Because the reward uses gold labels, improving over the SFT start does not by itself prove RL beats SFT. On GPT-2, a tuned SFT on the same rows beats both GRPO and PPO alone, while RL on top of that SFT achieves the best accuracy, showing that RL complements rather than replaces SFT. Because the Gemma runs lack this matched SFT control, they demonstrate that RL can adapt a model to a new label space from reward alone, not that it outperforms SFT.
 
 \section{Conclusions}
-A parser plus a label check is an effective reward: from a common SFT start, with matched prompts and samples, GRPO gave the largest gains on both Gemma models, PPO the fewest regressions, and DPO the lowest cost but the least signal, because a fine-tuned model rarely disagrees with itself. Smaller models gained more, Gemma~3 1B twice as much as E2B, but only while their samples varied in reward: GPT-2 needed a warm-up SFT before RL had any signal, and its best result came from RL on top of a tuned SFT rather than instead of it. Next steps are an SFT control and SFT-then-GRPO for Gemma, more seeds and a single test-set evaluation of frozen configurations, separating PPO's critic from its second update, and richer structures such as function calls~\cite{liu2024apigen}.
+A parser plus a label check is an effective reward: from a common SFT start, with matched prompts and samples, GRPO gave the largest gains on both Gemma models, PPO the fewest regressions, and DPO the lowest cost but the least signal, because a fine-tuned model rarely disagrees with itself. Smaller models gained more when their start broke the schema, Gemma~3 1B twice as much as E2B, but only while their samples varied in reward: GPT-2 needed a warm-up SFT before RL had any signal, and its best result came from RL on top of a tuned SFT rather than instead of it. Next steps are an SFT control and SFT-then-GRPO for Gemma, more seeds and a single test-set evaluation of frozen configurations, and richer structures such as function calls~\cite{liu2024apigen}.
 
 \section*{References}
 {
@@ -260,6 +239,9 @@ Radford, A., Wu, J., Child, R., Luan, D., Amodei, D.\ \& Sutskever, I.\ (2019) L
 
 \bibitem{rafailov2023dpo}
 Rafailov, R., Sharma, A., Mitchell, E., Ermon, S., Manning, C.D.\ \& Finn, C.\ (2023) Direct preference optimization: Your language model is secretly a reward model. In {\it Advances in Neural Information Processing Systems 36}.
+
+\bibitem{razin2025displacement}
+Razin, N., Malladi, S., Bhaskar, A., Chen, D., Arora, S.\ \& Hanin, B.\ (2025) Unintentional unalignment: Likelihood displacement in direct preference optimization. In {\it Proc.\ ICLR}.
 
 \bibitem{schulman2016gae}
 Schulman, J., Moritz, P., Levine, S., Jordan, M.\ \& Abbeel, P.\ (2016) High-dimensional continuous control using generalized advantage estimation. In {\it Proc.\ ICLR}.
@@ -313,6 +295,13 @@ Gemma 4 E2B & Zero-shot & 100.00 & 99.89 & 91.25 & 80.87 & 78.23 \\
 \label{app:prompt}
 The Medium prompt states the task, lists every allowed category with its intents, and gives explicit output rules: return only one JSON object with exactly the keys \texttt{category} and \texttt{intent}, no Markdown and no explanation. The target for a Bitext message such as ``I want to cancel my order'' is \texttt{\{"category":"ORDER","intent":"cancel\_order"\}}; for a MASSIVE message such as ``play next song'' it is \texttt{\{"category":"play","intent":"play\_music"\}}.
 
+
+\section{Likelihood displacement in GPT-2 DPO}
+\label{app:displacement}
+GPT-2's samples are diverse, so 10,505 of the 10,875 pool prompts (96.6\%) yield a pair, against 24--33\% on Gemma. Chosen and rejected answers usually share the category and differ only in the intent; 84\% of rejected answers score 0.1 because of an invented label. The DPO loss only asks that the chosen answer gain relative to the rejected one, and lowering both satisfies it. On 300 pairs scored with the warm-up and with the model after the first DPO epoch, the mean chosen log-probability fell from $-2.11$ to $-13.77$ and the rejected one from $-9.71$ to $-67.17$: the margin grew from 7.6 to 53.4 (pair loss $\approx 0.01$), yet the chosen answer became about $10^5$ times less likely.
+
+The freed probability went to an output that appears in no pair. After the category, the mean probability of continuing with the \texttt{intent} key fell from 0.998 to 0.206, and that of closing the object rose from 0.0002 to 0.794; the category-only answer became more likely than the chosen answer on 95\% of the pairs. On dev, the selected model omits the intent on 1,790 of 2,033 messages, so schema compliance falls from 94.59\% to 5.51\%. Because the pairs are built once from the warm-up model, which almost never writes a category-only answer, DPO never sees this failure as a rejected sample, whereas GRPO and PPO sample it, score it 0.1 and push it down. This matches the likelihood displacement of Razin et al.~\cite{razin2025displacement}, which is strongest when chosen and rejected answers are similar. Rebuilding pairs during training or adding an NLL term on chosen answers are natural fixes that we did not test.
+
 \newpage
 \section*{Contest for Information Sharing}
 As part of this course, we may share selected project materials (e.g., reports, presentation slides, and presentation recordings) on the course webpage as learning resources for future students. Additionally, we may use anonymized project information for internal statistical analysis of course outcomes. Please indicate your preferences below. \textit{Your choices will not affect your grade in any way.}
@@ -341,7 +330,7 @@ As part of this course, we may share selected project materials (e.g., reports, 
 	\item Group number:
 	\item Names of group members: Kaiwei Zhang, Yueheng Shi, Zishi Yang
 	\item Signature of of group members:
-	\item Date:
+	\item Date: December 16, 2026
 \end{itemize}
 
 \end{document}
